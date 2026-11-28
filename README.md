@@ -30,7 +30,7 @@ The complete per-symbol index - every public method, its signature, and a one-li
 
 ## Managers
 
-Each manager is a singleton reached through `getService()`. The **first-party (Base)** managers ship complete in this repo - each has a focused guide under `docs/`. The **extension** managers ship inert stubs here and light up when their Chapter-2 package (its own repo, `geodineum/gcore-<name>`) is installed.
+Each manager is a singleton reached through `getService()`. The **first-party (Base)** managers ship complete in this repo - each has a focused guide under `docs/`. The **extension** managers ship as stubs here and light up when their Chapter-2 package (its own repo, `geodineum/gcore-<name>`) is installed.
 
 ### First-party (Base) - full implementation
 
@@ -45,12 +45,14 @@ Each manager is a singleton reached through `getService()`. The **first-party (B
 | ResourceManager | Asset bundling, template fragments, asset caching | [docs/README_RESOURCE.md](docs/README_RESOURCE.md) |
 | AssetManager | CMS-agnostic asset + manifest storage, daemon-built bundle retrieval | [docs/README_ASSET.md](docs/README_ASSET.md) |
 | CookieManager | GDPR consent, encrypted cookies, WordPress privacy tools | [docs/README_COOKIE.md](docs/README_COOKIE.md) |
-| VersionManager | Version tracking + cache invalidation, multi-tenant | [docs/README_VERSION.md](docs/README_VERSION.md) |
+| VersionManager | Version tracking + cache invalidation, multi-tenant (`getInstance()` only) | [docs/README_VERSION.md](docs/README_VERSION.md) |
 | WordPressManager | DB cloning, DTAP env switching, GDPR PII scrub | [docs/README_WORDPRESS.md](docs/README_WORDPRESS.md) |
+| CommsManager | Per-site notification settings, COMMS stream reader, test send | [docs/managers/CommsManager](docs/managers/CommsManager/README_CommsManager.md) |
+| CapabilityManager | Per-recipient capability links and sessions, hash-only storage | [CONTRACT.md](CONTRACT.md) §2.12 |
 
 ### Extension managers - stub in Chapter 1, Pro in Chapter 2
 
-Inert until their package is installed; calling one returns a `stub_mode` marker. Each Pro implementation ships in Chapter 2 - see the ecosystem overview at **[geodineum.com](https://geodineum.com/chapter-2)**.
+Stubs give a stable interface now; some (Template, Metrics, Analytics) provide a reduced free behaviour, the rest return a `stub_mode` marker or refuse. Each Pro implementation ships in Chapter 2 - see the ecosystem overview at **[geodineum.com](https://geodineum.com/chapter-2)**.
 
 | Manager | Chapter-2 package | What the Pro adds |
 |---|---|---|
@@ -63,17 +65,18 @@ Inert until their package is installed; calling one returns a `stub_mode` marker
 | OptimizationManager | `geodineum/gcore-optimization` | Real asset/DB optimization passes |
 | ManifestManager | `geodineum/gcore-manifest` | Full PWA manifest + install tracking |
 | TopologyManager | `geodineum/gcore-topology` | Live one-topology view + visualization |
-| CommsManager | `geodineum/gcore-comms` | Programmatic multi-channel dispatch |
+| MollieManager | `geodineum/gcore-mollie` | Mollie payments (the stub refuses every money call) |
+| PlanningManager | `geodineum/gcore-planning` | Planning and booking (the stub refuses every action) |
 | EcommerceManager | *(stub only - pluggable via `EcommerceAdapterInterface`)* | - |
 
-> The Chapter-1 comms **dashboard/test-send** surface (`Modules/Comms/CommsManager`) is real and separate from the inert `CommsManager` stub slot - see `CONTRACT.md` §3.8.
+> `CommsManager` is a real in-tree manager (`Modules/Comms/CommsManager`), not a stub - see `CONTRACT.md` §2.13.
 
 ## Capabilities
 
 - **Service container** - lazy-loads and lifecycles a roster of first-party managers behind a single `getService()` call, in dependency order.
 - **ValKey-native primitives** - distributed cache, state coordination, security (roles, CSRF, JWT, API keys, tiered rate-limiting), error tracking, versioning, cookie consent, asset bundling and a REST layer.
 - **Service discovery** - cross-service lookup queries the constellation's one topology by facet and axis range through the gNode daemon; in-process lookup of a manager uses a local capability→manager map.
-- **Open-core** - eleven manager slots ship as inert stubs and light up when their Chapter-2 `geodineum/gcore-<name>` package is installed, with no change in the calling code.
+- **Open-core** - twelve manager slots ship as stubs and light up when their Chapter-2 `geodineum/gcore-<name>` package is installed, with no change in the calling code.
 - **Per-site isolation** - every key is namespaced by site, so one ValKey backend serves many sites.
 
 ## Contract
@@ -103,10 +106,10 @@ The WordPress MU-plugin and Docker deployment paths are described in `CONTRACT.m
 
 ## Limits worth knowing
 
-- **ValKey is required.** All persistent state lives there; there is no file or SQLite fallback.
+- **ValKey is the backend.** All persistent shared state lives there; per-process fallbacks (memory, WordPress transients, a VersionManager file) exist for degraded mode only.
 - **gNode is optional, but some managers need it.** `FormatManager` and the extension-gated cache, stream, and broadcast methods throw without a reachable daemon.
-- **The stub managers are inert until their package is installed.** Calling one in Chapter 1 returns a `stub_mode` marker, not a result; the full implementation ships as a separate Chapter-2 package.
-- **`ext-igbinary` is a hard requirement** - gCore will not bootstrap without it.
+- **The stub managers are reduced until their package is installed.** Calling one in Chapter 1 returns a `stub_mode` marker, a reduced result, or a refusal; the full implementation ships as a separate Chapter-2 package.
+- **Requirements.** PHP 8.1 or newer. `ext-igbinary` is required by Composer; at runtime gCore falls back to JSON serialization when it is absent.
 
 ## Collaborate
 

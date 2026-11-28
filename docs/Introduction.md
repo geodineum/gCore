@@ -26,7 +26,7 @@ Key architectural principles:
 ## Installation and Setup
 
 ### Requirements
-- PHP 7.2 or higher (8.0+ recommended)
+- PHP 8.1 or higher
 - ValKey or Redis server (6.0+ recommended)
 - PHP extensions: redis, json, mbstring, igbinary, ffi (optional)
 
@@ -509,7 +509,7 @@ A: Limited compatibility. gCore works best on environments where you control the
 A: Yes, gCore can be used in standalone PHP applications, with Docker, or via the CLI tools.
 
 **Q: What's the minimum PHP version required?**
-A: PHP 7.2+, but 8.0+ is recommended for better performance.
+A: PHP 8.1 or newer.
 
 **Q: How does gCore handle high traffic?**
 A: gCore uses connection pooling, batched operations, and caching strategies to handle high traffic efficiently. The framework includes circuit breaker patterns, exponential backoff with jitter, and adaptive timeout adjustment.

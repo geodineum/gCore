@@ -51,10 +51,13 @@ php gCoreCLI.php [command] [options]
 
 | Command | Description |
 |---------|-------------|
+| `help` | Show the command list |
+| `list` | List all available services |
 | `status` | Show the status of gCore and all services |
 | `service` | Manage a specific service |
 | `test` | Run tests (unit/integration/all) |
 | `topology` | Manage the service topology |
+| `config` | Show or modify configuration |
 | `schema` | Validate configuration schemas |
 | `dependency` | Analyze and fix dependencies |
 | `check-capabilities` | Analyze code to find used capabilities |

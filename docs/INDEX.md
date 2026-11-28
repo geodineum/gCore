@@ -43,7 +43,7 @@ Complete documentation reference for the gCore framework.
 
 ## Manager Documentation
 
-All 22 managers have a README in `managers/<Name>/`:
+These managers have a README in `managers/<Name>/` (CommsManager is a real manager; `SecretsManager`, a shared utility class, also has one; Capability, Mollie and Planning have none):
 
 | Manager | Doc |
 |---------|-----|

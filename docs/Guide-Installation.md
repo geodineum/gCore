@@ -8,7 +8,7 @@ This guide will walk you through installing and configuring gCore, both as a sta
 
 ### System Requirements
 
-- PHP 7.2 or higher (8.0+ recommended)
+- PHP 8.1 or higher
 - ValKey or Redis server (6.0+ recommended)
 - Sufficient memory: 128MB minimum, 256MB recommended
 
@@ -41,14 +41,11 @@ composer require geodineum/gcore
 ```
 # ValKey/Redis Configuration
 VALKEY_HOST=127.0.0.1
-VALKEY_PORT=6379
-VALKEY_AUTH=
-VALKEY_DB=0
+VALKEY_PORT=47445
 
 # gCore Settings
-GCORE_ENVIRONMENT=production
 GCORE_SITE_ID=my_site
-GCORE_DEBUG=false
+GCORE_LOG_LEVEL=warning
 ```
 
 4. Initialize gCore in your application:
@@ -63,16 +60,10 @@ $dotenv->load();
 
 // Initialize gCore (preferred method)
 $gCore = gcore_init([
-    'core' => [
-        'environment' => $_ENV['GCORE_ENVIRONMENT'],
-        'debug' => (bool)$_ENV['GCORE_DEBUG']
-    ],
     'site_id' => $_ENV['GCORE_SITE_ID'],
     'storage' => [
         'host' => $_ENV['VALKEY_HOST'],
-        'port' => $_ENV['VALKEY_PORT'],
-        'auth' => $_ENV['VALKEY_AUTH'],
-        'database' => $_ENV['VALKEY_DB']
+        'port' => (int) $_ENV['VALKEY_PORT'],
     ]
 ]);
 

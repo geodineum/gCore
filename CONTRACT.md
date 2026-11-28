@@ -1,10 +1,10 @@
 # gCore — Integration Contract
 
-PHP service-container framework: a singleton "manager-of-managers" that bootstraps, configures, and hands out 23 first-party managers (12 on-disk Base + 11 stub-only) to application/plugin builders. PSR-4 namespace `gCore`, ValKey-backed via gNode-Client, WordPress-aware. The build-with surface is the **manager classes** (and their `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface` contracts); helpers/traits/adapters beneath them are internal plumbing.
+PHP service-container framework: a singleton "manager-of-managers" that bootstraps, configures, and hands out 25 first-party managers to application/plugin builders: the 12 `Base/` managers, `CommsManager` (`Modules/Comms/`) and 12 stub-only slots. PSR-4 namespace `gCore`, ValKey-backed via gNode-Client, WordPress-aware. The build-with surface is the **manager classes** (and their `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface` contracts); helpers/traits/adapters beneath them are internal plumbing.
 
 > **Scope — Chapter 1 only.** This contract documents the CH1 build-with surface. Chapter-2 "Pro" managers (the `geodineum/gcore-<short>` packages) are **out of scope**: where a CH1 manager is a stub, this contract names that a Pro exists but does **not** document Pro methods or behavior.
 
-> **Authoritative CH1 classifier.** A manager's CH1 status is determined by **on-disk reality** — `ls Modules/Managers/Base/` corroborated by `Modules/Managers/Stubs/register.php` (`$baseManagers` vs `$stubOnlyManagers`, loaded via composer `autoload.files` before any `getService()`). `config/services.yaml` is advisory metadata and is NOT the classifier (see §6.3). 12 Base/ directories exist on disk; 11 managers are stub-only.
+> **Authoritative CH1 classifier.** A manager's CH1 status is determined by **on-disk reality** — `ls Modules/Managers/Base/` corroborated by `Modules/Managers/Stubs/register.php` (`$baseManagers` vs `$stubOnlyManagers`, loaded via composer `autoload.files` before any `getService()`). `config/services.yaml` is advisory metadata and is NOT the classifier (see §6.3). `$baseManagers` has 4 entries (State, WordPress, Asset, Comms); `$stubOnlyManagers` has 12; the other 9 `Base/` directories (Security, Error, Cache, Format, API, Cookie, Resource, Version, Capability) are core-loaded.
 
 ---
 
@@ -18,7 +18,7 @@ PHP service-container framework: a singleton "manager-of-managers" that bootstra
 |---|---|---|
 | `getInstance` | `static getInstance(): self` — singleton bootstrap entry | `Modules/Core/gCore.php` |
 | `initialize` | `initialize(array $config = []): void` — config → gNode-Client early init → load topology (ValKey canonical, YAML fallback) → init required services by priority → init optionally-requested services. Brief bootstrap window allows `getService()` during manager init to break recursion | `Modules/Core/gCore.php` |
-| `getService` | `getService(string $service = null, array $capabilities = []): object` — fetch manager by name/alias or by capability vector; lazy-loads; throws `InitializationException` on unknown service | `Modules/Core/gCore.php` |
+| `getService` | `getService(?string $service = null, array $capabilities = []): object` — fetch manager by name/alias or by capability vector; lazy-loads; throws `InitializationException` on unknown service | `Modules/Core/gCore.php` |
 
 ### 1.2 Capability aliases — 16 aliases → 6 managers
 
@@ -48,6 +48,10 @@ All other managers are reached by **class name** (`getService('CookieManager')`)
 | `isExtensionInstalled` | `isExtensionInstalled(string $managerName): bool` | `gCore.php` |
 | `getMissingExtensionPackages` | `getMissingExtensionPackages(): array` — manager name → composer install command | `gCore.php` |
 | `shutdown` | `shutdown(bool $graceful = true): bool` — manager `shutdown()` in reverse priority order | `gCore.php` |
+| `stopService` | `stopService(string $service): bool` | `gCore.php` |
+| `isHealthy` | `isHealthy(): bool` | `gCore.php` |
+| `getVersion` | `getVersion(): string` — the framework version (`0.2.0`) | `gCore.php` |
+| `enableTestMode` / `isTestMode` | `enableTestMode(): void` / `isTestMode(): bool` | `gCore.php` |
 
 ### 1.4 Storage accessors & universal injection
 
@@ -71,11 +75,11 @@ resolve(name):
 ```
 
 - For **`$baseManagers`** the "stub slot" **IS the canonical Base class** (`Base/<Name>/<Name>.php`). No Pro package planned ⇒ absence of a Pro yields the **full Base impl**, never a degraded stub.
-- For **`$stubOnlyManagers`** the "stub slot" is `Stubs/<Name>Stub.php`. **CORRECTED 2026-10-05: this is not uniformly a no-op.** Completeness varies per manager and must not be assumed. Measured by counting state-touching calls (`$this->state|getState|incrementDaily|trackUniqueDaily|hasStateManager|redis|client`): `AnalyticsManagerStub` (512 lines) does privacy-first visitor hashing and per-day unique/pageview counters, and `MetricsManagerStub` (499 lines) carries 14 such calls and reads the live `{site}:metrics` hash — both are the FREE IMPLEMENTATION, not a placeholder. `TranslateManagerStub` (198), `ManifestManagerStub` (332) and `TopologyManagerStub` (408) carry none. A Pro may ship in CH2 as `geodineum/gcore-<short>`, but see §1.6: substitution is no longer the preferred way to add optional capability.
+- For **`$stubOnlyManagers`** the "stub slot" is `Stubs/<Name>Stub.php`. A stub is not uniformly a no-op; completeness varies per manager and must not be assumed. `AnalyticsManagerStub` does privacy-first visitor hashing and per-day unique/pageview counters, and `MetricsManagerStub` reads the live `{site}:metrics` hash — both are the free implementation, not a placeholder. `TranslateManagerStub`, `ManifestManagerStub` and `TopologyManagerStub` touch no state. `MollieManagerStub` and `PlanningManagerStub` refuse every action. A Pro may ship in CH2 as `geodineum/gcore-<short>`, but see §1.6: substitution is not the preferred way to add optional capability.
 
 Pro-class convention (`register.php`): class `gCore\<Short>\<Short>ManagerPro`, package `geodineum/gcore-<short>`, where `<Short>` = name minus `Manager`. Evidence: `Modules/Core/Utils/ExtensionResolver.php`; `Modules/Managers/Stubs/register.php`.
 
-> **register.php nuance.** `$baseManagers` explicitly lists only the three managers that were moved to `Base/` via ExtensionResolver (`StateManager`, `WordPressManager`, `AssetManager`). The other 12 `Base/` directories are core-loaded (not extension-resolved) but are equally REAL BASE on disk. The classifier is the `Base/` directory's existence, not list membership.
+> **register.php nuance.** `$baseManagers` lists `StateManager`, `WordPressManager` and `AssetManager` (in `Base/`) and `CommsManager` (`Modules/Comms/`). The other 9 `Base/` directories are core-loaded (not extension-resolved; `ExtensionResolver::resolve()` returns the name unchanged) but are equally REAL BASE on disk. The classifier is the class that exists, not list membership.
 
 ---
 
@@ -87,15 +91,14 @@ seam does nothing and the free behaviour is what the site gets.**
 
 Seams exist because substitution (§1.5) requires a paid implementation to
 re-implement a free manager in order to extend it, so an `\Error` inside the
-paid class removes the free behaviour too. Eight of ten Pro managers failed that
-way in the 2026-10-05 audit.
+paid class removes the free behaviour too.
 
 ```
 Seams::apply(name, value, ...args) → value      transform; unfilled ⇒ value unchanged
 Seams::signal(name, ...args)       → void       event;     unfilled ⇒ nothing happens
 Seams::fill(name, callable, prio)  → bool       offer a filler; false if refused
 Seams::filled(name)                → bool       is anything filling it
-Seams::block(name)                 → void       per-site kill switch, seam granularity
+Seams::block(name)                 → void       refuse every filler for a seam in this process
 Seams::state()                     → name⇒count what is ACTUALLY filled
 ```
 
@@ -114,14 +117,24 @@ Three rules are load-bearing:
 
 `Seams::CATALOGUE` is the declared surface — a capability absent from it cannot
 be offered, because nothing in the framework would call it. `Seams::state()` is
-the measured one, and it is what a probe reads; a package's own account of what
-it fills is not evidence.
+the measured one (`-1` for a blocked seam), and it is what a probe reads; a
+package's own account of what it fills is not evidence. `block()` and the
+filler registry are per-process static state; `Seams::reset()` is a test seam.
+
+| Seam | Kind | Arguments | Unfilled |
+|---|---|---|---|
+| `analytics.event` | signal | `(string $event, array $context)` | nothing; the free per-day counters are already written |
+| `metrics.decorate` | transform | `(array $metrics, string $siteId)` | the metrics hash unchanged |
+| `translate.alternates` | transform | `(array $alternates, int $postId)` | empty list, so no hreflang tags |
+| `money.exact` | transform | `(?string $amount, string $op, array $operands)` | `null` |
 
 **Pro registration.** A package declares `extra.gcore.bootstrap` in its
 `composer.json` (a callable). `bootstrap.php`'s Pro overlay collects these while
 reading each manifest for PSR-4 and invokes each **inside `catch (\Throwable)`**
 after the overlay autoloader is registered. A package that fatals while
 registering leaves its seams unfilled and logs one line; the site is unaffected.
+The overlay reads `gCore-*/composer.json` under the first existing of `GCORE_PRO_DIR`,
+`<gCore parent>/pro/gCore`, `/opt/geodineum/pro/gCore`.
 
 Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 `tests/seams-check.php` (14 assertions, `php tests/seams-check.php`).
@@ -130,7 +143,7 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 
 ## 2. BUILD-WITH — REAL BASE managers (CH1 = full impl; Base class is canonical, no Pro)
 
-11 build-with Base managers. (The 12 `Base/` dirs = these 11 + CapabilityManager.) All implement `ModuleInterface` (§6.4).
+12 `Base/` managers (§2.1–§2.12) plus CommsManager (§2.13). All implement `ModuleInterface` (§6.4).
 
 ### 2.1 SecurityManager
 - **Access:** `getService('security'|'auth'|'crypto'|'SecurityManager')`; `getInstance()`. Source: `gCore.php`; `Base/SecurityManager/SecurityManager.php`; `services.yaml` (category=core, priority=1).
@@ -146,7 +159,7 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 
 ### 2.3 CacheManager
 - **Access:** `getService('cache'|'storage'|'CacheManager')`; `getInstance()`. Source: `gCore.php`; `CacheManager.php`; `services.yaml` (category=core, priority=3).
-- **Role:** distributed cache, multi-site isolation (`cache:{site_id}:{node_id}:{key}`), dual-mode (free-tier `StorageFactory` vs gNode FCALL).
+- **Role:** distributed cache, multi-site isolation (gNode path: `{<site_id>}:cache:<key>` with literal braces; legacy free-tier `getKey`: `cache:{site_id}:{node_id}:{key}`), dual-mode (free-tier `StorageFactory` vs gNode FCALL).
 - **Free-tier core (work without gNode):** `set/get/delete/exists(string $key, ...)`; `increment/decrement(string $key, int $by=1): int|false`; `setNx(string $key, mixed $value, int $ttl=0): bool`; `getMultiple/setMultiple/deleteMultiple(...)`; `clear(): bool`; `getKeys(string $pattern): array`; `getMetrics(): array`.
 - **Extension-gated (throw `StorageException` without gNode):** `batchSet/batchGet/batchDelete`; `storeContent`/`retrieveContent`; `storeTemplate`; `storeAssetBundle`; `broadcastInvalidate`/`broadcastClearAll`/`listenForInvalidations`; `enableNativeMode`/`disableNativeMode`/`isNativeMode`; format-validation (`registerFormat`, `validateData`, `setWithValidation`, ...); and the `stream*` family (`streamAdd`, `streamReadGroup`, `streamAck`, `streamClaim`, `streamTrim`, ... via the `StreamCapabilities` trait).
 - **CH1:** REAL BASE. The extension-gating is **in-tree** (methods check `useGNode` and throw), not a stub split.
@@ -179,13 +192,13 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 - **Access:** `getService('CookieManager')` or `CookieManager::getInstance()`. Source: `CookieManager.php`; `services.yaml` (category=feature, priority=12, deps `[ErrorManager, CacheManager]`).
 - **Role:** GDPR cookie consent, AES-256-CBC encrypt-then-MAC (HMAC-SHA256), WordPress privacy integration, expiry tracking.
 - **Key public methods:** `setCookie(string $name, $value, array $options=[], ?string $category=null): bool`; `getCookie(string $name, $default=null): mixed`; `deleteCookie(string $name): bool`; `getCookieExpiry/extendCookieExpiry/refreshCookie/getCookiesExpiringSoon/getExpiredCookies/cleanupExpiredTracking`; `hasConsent(string $category): bool`; `updateConsent(array $preferences): bool`; `displayConsentBanner(): void`; `registerExporter/exportPersonalData/registerEraser/erasePersonalData` (GDPR privacy tools).
-- **CH1:** REAL BASE, full parity. WordPress-conditional UI (banner, admin page, privacy hooks) is a no-op outside `ABSPATH`. Hard deps on ErrorManager + CacheManager (`gCore.php`).
+- **CH1:** REAL BASE, full parity. WordPress-conditional UI (banner, admin page, privacy hooks) is a no-op outside `ABSPATH`. Hard deps on ErrorManager + CacheManager (thrown from `CookieManager.php` if absent).
 
 ### 2.9 ResourceManager
 - **Access:** `getService('ResourceManager')`; `getInstance()`. Source: `ResourceManager.php`; `services.yaml` (category=feature, priority=23, deps `[ErrorManager, CacheManager]`).
 - **Role:** asset bundling, template-fragment handling, asset caching via gNode.
-- **Key public methods:** `createAssetBundle(string $bundleId, array $assets, string $bundleType='mixed', bool $minify=true, ?int $ttl=null): array`; `loadAsset(string $assetId, bool $useCache=true): ?array`; `batchLoadAssets(array $assetIds): array`; `optimizeAsset(string $content, string $type, array $options=[]): string`; `storeTemplateFragment(...)`; `discoverTemplatesByCapability(array $capabilities, int $limit=10): array`; `renderTemplateString(string $template, array $variables=[], array $config=[]): string`; `loadResource/preloadResources/warmupCache/...`.
-- **CH1:** REAL BASE, full. gNode-dependent methods (bundling, batch, template ops, discovery, rendering) **throw `StorageException` without gNode**; basic caching/minification/type-detection work without it.
+- **Key public methods:** `createAssetBundle(string $bundleId, array $assets, string $bundleType='mixed', bool $minify=true, ?int $ttl=null): array`; `loadAsset(string $assetId, bool $useCache=true): ?array`; `batchLoadAssets(array $assetIds): array`; `optimizeAsset(string $content, string $type, array $options=[]): string`; `storeTemplateFragment(...)`; `renderTemplateString(string $template, array $variables=[], array $config=[]): string`; `loadResource/preloadResources/warmupCache/...`.
+- **CH1:** REAL BASE, full. gNode-dependent methods (bundling, batch, template ops, rendering) **throw `StorageException` without gNode**; basic caching/minification/type-detection work without it.
 
 ### 2.10 AssetManager
 - **Access:** `getService('AssetManager')`. Source: `register.php $baseManagers` (comment `#3`); `Base/AssetManager/AssetManager.php`; implements `AssetManagerInterface`. **FULL production, NOT a stub.**
@@ -199,11 +212,25 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 - **Key public methods:** `getVersion(string $group='core'): int`; `incrementVersion(string $group='core', int $amount=1): int`; `decrementVersion(...)`; `resetVersion(string $group='core', int $resetTo=1): int`; `getHistory(?string $group=null, int $limit=50): array`; `clearHistory`; `incrementAllVersions(): void`; `registerGroup(string $group, int $initial_version=1): bool`; `getPrefix(string $group='core'): string`; `generateKey(string $key, string $group='core'): string`.
 - **CH1:** REAL BASE, full. Storage fallback chain: CacheManager → WordPress options → file. gNode INCR/DECR atomic when available, in-memory arithmetic otherwise.
 
+### 2.12 CapabilityManager
+- **Access:** `getService('CapabilityManager')` (no alias). Source: `Base/CapabilityManager/CapabilityManager.php`; `services.yaml` (category=core, priority=2).
+- **Role:** per-recipient capability links: a derived token, stored hash-only, scoped to a subject, optionally single-use; a link may carry a short typed code instead; an exchanged link opens a session.
+- **Key public methods:** `issue(string $siteId, string $scope, string $subject, int $expiresAtMs, bool $singleUse=false): string`; `rotate(...)` (same signature); `issueCode(string $siteId, string $scope, string $subject, int $length=8): string`; `exchangeCode(string $siteId, string $scope, string $subject, string $code, ?int $sessionExpiresMs=null): ?array`; `verify(string $siteId, string $token): ?array`; `exchange(string $siteId, string $token, ?string $expectScope=null, ?int $sessionExpiresMs=null): ?array`; `session(string $siteId, string $sessionId): ?array`; `endSession(string $siteId, string $sessionId): void`; `revoke(string $siteId, string $scope, string $subject): bool`.
+- **Keys (ValKey):** `{<site>}:cap:<sha256 token>` (link record), `{<site>}:cap:subject:<scope>:<subject>`, `{<site>}:cap:session:<sha256 session id>`, `{<site>}:cap:code:<scope>:<subject>`, `{<site>}:cap:secret` (lock). Secret creation takes `GNODE_LOCK_ACQUIRE` / `GNODE_LOCK_RELEASE`.
+- **CH1:** REAL BASE, full. Reports not initialized when no storage resolves.
+
+### 2.13 CommsManager
+- **Access:** `getService('CommsManager')`. Source: `register.php $baseManagers`; `gCore\Modules\Comms\CommsManager` (`Modules/Comms/CommsManager.php`, implements `CommsManagerInterface`); `services.yaml` (category=extension, priority=104). No Pro is planned. `Stubs/CommsManagerStub.php` is not registered or referenced.
+- **Role:** per-site notification settings plus the COMMS stream reader and test-send producer behind the wp-admin Comms page (`Modules/Comms/Admin/CommsAdmin.php`).
+- **Key public methods:** `getSiteSettings(string $siteId): ?array`; `saveSiteSettings(string $siteId, array $settings): bool`; `deleteSiteSettings`; `listConfiguredSites`; `createDefaultSettings`; `getCurrentSiteId`; `isSuperAdmin` (`GNODE_COMMS_SUPER_ADMINS` constant); `canAccessSite`; `getAccessibleSites`; `getRecentMessages(string $siteId, string $environment='production', int $count=50): array`; `getAllRecentMessages`; `getMessage`; `getStats`; `getGlobalStats`; `getDaemonStatus`; `testChannel(string $siteId, string $channel): array`.
+- **Wire:** reads `{<site_id>}:gnode:comms:<env>`; `testChannel` XADDs a test message to it, stamping top-level `environment` so the Geodineum-COMMS daemon applies its non-prod gate. Adheres to the COMMS message contract (Geodineum-COMMS/CONTRACT.md).
+- **CH1:** REAL BASE. Programmatic bulk dispatch is not part of it.
+
 ---
 
 ## 3. BUILD-WITH — CH1-STUB managers (no `Base/` dir; no-op/degraded stub; Pro ships CH2)
 
-11 stub-only managers. All accessed via `$gCore->getService('<Name>Manager')`, routed through `ExtensionResolver::resolve()` (`gCore.php`). All implement their `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface` (except TranslateManagerStub, which implements the base `ModuleInterface`) and log a one-time `WP_DEBUG` upgrade notice. Only **stub** behavior is documented; the Pro package is named for reference only.
+12 stub-only managers. All accessed via `$gCore->getService('<Name>Manager')`, routed through `ExtensionResolver::resolve()` (`gCore.php`). All implement their `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface` (except TranslateManagerStub, which implements the base `ModuleInterface`) and log a one-time info-level `error_log` upgrade notice, emitted only when `GCORE_LOG_LEVEL` is `info` or `debug` (default `warning`). Only **stub** behavior is documented; the Pro package is named for reference only.
 
 ### 3.1 TemplateManager
 - **Access:** `getService('template'|'rendering'|'tera'|'TemplateManager')`. Stub: `Stubs/TemplateManagerStub.php`.
@@ -212,7 +239,7 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 
 ### 3.2 TopologyManager
 - **Access:** `getService('TopologyManager')`. Stub: `Stubs/TopologyManagerStub.php`.
-- **CH1 stub:** discovery/registration return `[]`/`false`; `getDimensions()` returns the one topology's site-shape axes (24 slots, read-only) for UI only; visualization returns empty nodes/edges.
+- **CH1 stub:** discovery/registration return `[]`/`false`; `getDimensions()` returns the one topology's site-shape axes (19 named axes over slots 0–19, read-only) for UI only; visualization returns empty nodes/edges.
 - **Pro (CH2):** `gCore\Topology\TopologyManagerPro`.
 
 ### 3.3 SEOManager
@@ -239,29 +266,31 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 - **Access:** `getService('AnalyticsManager')`. Stub: `Stubs/AnalyticsManagerStub.php`.
 - **CH1 stub:** StateManager-backed daily visitor/pageview counters + `getCacheEfficiency` **work when StateManager present** (privacy-first SHA-256 hash, no PII); `getVisitorJourneys`/`getTopPages`/`getVisitorResourceCosts`/`getMetricHistory` + multi-day all `[]` (today-only).
 - **Pro (CH2):** `gCore\Analytics\AnalyticsManagerPro`.
-- `services.yaml` (category=extension, priority=102) — **CORRECT**.
 
-### 3.8 CommsManager — TWO distinct CH1 classes (do not conflate)
-- **(a) The manager slot — STUB.** `getService('CommsManager')` / `getInstance()` resolves to `Stubs/CommsManagerStub.php`: a no-op multi-tenant notification manager (in-memory settings, empty history, channels disabled, daemon `not_available`, `testChannel`/`getStats` return stub markers). **Pro (CH2):** `gCore\Comms\CommsManagerPro` (`geodineum/gcore-comms`). `services.yaml` (extension) — CORRECT.
-- **(b) The admin/dashboard class — REAL CH1.** `gCore\Modules\Comms\CommsManager` (`Modules/Comms/CommsManager.php`, implements `CommsManagerInterface`), used by `Modules/Comms/Admin/CommsAdmin.php`. This one **DOES** ValKey-stream I/O: reads `{site_id}:gnode:comms:{env}` (`getRecentMessages`, `getStats`, `getDaemonStatus`) and **produces** a test message via `testChannel` → `XADD {site_id}:gnode:comms:{env}`, which **stamps top-level `environment`** for the  non-prod gate (committed `38b6a21`). It adheres to the COMMS message contract (see Geodineum-COMMS/CONTRACT.md §4). This is the real CH1 comms surface a builder uses to drive a dashboard / fire a test send — separate from the inert manager-slot stub.
-
-### 3.9 InferenceManager
+### 3.8 InferenceManager
 - **Access:** `getService('InferenceManager')`. Stub: `Stubs/InferenceManagerStub.php`.
 - **CH1 stub:** all ML methods (`generateText`, `chat`, `generateEmbeddings`, `batchInference`, model management) return `success=false` / `[]` / `false` with error `requires gcore-inference`. SEOManager GEO/AIO depends on this.
 - **Pro (CH2):** `gCore\Inference\InferenceManagerPro`.
-- `services.yaml` (category=extension) — **CORRECT**.
 
-### 3.10 TranslateManager
+### 3.9 TranslateManager
 - **Access:** `getService('TranslateManager')`. Stub: `Stubs/TranslateManagerStub.php`.
 - **CH1 stub:** returns content untranslated, single default language; `setCurrentLanguage` false, `renderLanguageSwitcher` empty, `isAvailable()` false; all methods no-op.
 - **Pro (CH2):** `gCore\Translate\TranslateManagerPro`.
-- `services.yaml` (category=extension) — **CORRECT**.
 
-### 3.11 EcommerceManager
+### 3.10 EcommerceManager
 - **Access:** `getService('EcommerceManager')`; `getInstance()`. Stub: `Stubs/EcommerceManagerStub.php`.
 - **CH1 stub:** adapter auto-detect (shipped `WooCommerceAdapter`) + delegation for cart/product/inventory (`getCart`, `addToCart`, `getProduct`, `getStock`, ...); caching/analytics/checkout-security all no-op (`validateCheckoutRate` always true, `trackCartEvent` no-op, `getCartAbandonmentRate` returns -1.0).
 - **No Pro package yet** — the stub is the ONLY implementation (`register.php`: "EcommerceManager has no Pro package yet").
-- `services.yaml` (category=extension) — **CORRECT**.
+
+### 3.11 MollieManager
+- **Access:** `getService('MollieManager')`. Stub: `Stubs/MollieManagerStub.php`; interface `Modules/Core/Interfaces/Extensions/MollieManagerInterface.php`; `services.yaml` priority 109.
+- **CH1 stub:** reports mode `unconfigured` and **refuses** every money-moving call (`setApiKey`, `createPayment`, `capturePayment`, `refundPayment`, `handleWebhook`) instead of returning a plausible success; record readers return `null`/`[]`. Webhook route: §7.2.
+- **Pro (CH2):** `gCore\Mollie\MollieManagerPro` (`geodineum/gcore-mollie`).
+
+### 3.12 PlanningManager
+- **Access:** `getService('PlanningManager')`. Stub: `Stubs/PlanningManagerStub.php`; interface `Modules/Core/Interfaces/Extensions/PlanningManagerInterface.php`; `services.yaml` priority 112.
+- **CH1 stub:** `handle(string $siteId, string $action, array $input, array $actor): array` refuses every action; `tick()` and `actions()` return `[]`. Route: §7.2.
+- **Pro (CH2):** `gCore\Planning\PlanningManagerPro` (`geodineum/gcore-planning`).
 
 > **Public extension point:** `EcommerceAdapterInterface` (`Modules/Core/Interfaces/EcommerceAdapterInterface.php`) is the public contract for third-party platform adapters. The shipped `WooCommerceAdapter` concrete class is internal.
 
@@ -284,10 +313,10 @@ The manager **class** is the API; the helper/trait/adapter/value-object classes 
 | `ExtensionManagerErrorHandling` (trait) | extension-load error handling | `Modules/Core/Shared/ExtensionManagerErrorHandling.php` |
 | `DependencyResolver` + `DependencyBundle` | The only real dependency machinery: dependency graph, topological load order, cycle detection with `CircularDependencyException`, strict/relaxed/auto-fix strategies. **CLI-only** — `DependencyBundle` is instantiated solely by `DependencyResolver`, which is reached solely from `admin/cli/dependency-resolver.php`. Never touched on the request path | `Modules/Core/Utils/DependencyResolver.php`; `Modules/Core/Shared/DependencyBundle.php` |
 | `gNodeStorageAdapter` | wraps gNode-Client `getStorage()` with site namespacing + Lua; SINGLE shared instance injected to all managers | `Modules/Storage/gNodeStorageAdapter.php` (injected `gCore.php`) |
-| `StorageFactory` + `StorageInterface` + `gNodeDetector` | free-tier adapter selection (WP Transients → APCu → Memory), adapter contract, gNode availability probe | `Modules/Storage/` (e.g. `CacheManager.php`) |
+| `StorageFactory` + `StorageInterface` + `gNodeDetector` | free-tier adapter selection (explicit `adapter` config; else `valkey` when a gNode client is present; else `transient` in WordPress; else `memory` — APCu and file adapters are not implemented), adapter contract, gNode availability probe | `Modules/Storage/` (e.g. `CacheManager.php`) |
 | `ExtensionResolver` + `register.php` | the stub↔Pro dispatcher (see §1.5); builders never call directly | `Modules/Core/Utils/ExtensionResolver.php`; `Modules/Managers/Stubs/register.php` |
-| `ConfigLoader` | 4-tier config load with backfill: per-request static cache → APCu (keyed on the ValKey constellation-generation counter) → ValKey → `config/compiled.php` (OPcache'd) → YAML parse | `Modules/Core/Utils/ConfigLoader.php` |
-| `TopologyParser` | Dependency pre-init at `initializeService()` — **hardcoded, not YAML-driven** (71 lines): `resolveDependencies()` returns edges for ErrorManager/CacheManager/SecurityManager/APIManager only and `[]` for every other service; `isServiceRequired()`/`getServiceType()`/`getServiceImplementation()` ignore `services.yaml` entirely. **No circular-dependency detection.** Single call site: `gCore.php` | `Modules/Core/Utils/TopologyParser.php` |
+| `ConfigLoader` | per-request static cache over a four-tier load with backfill: APCu (keyed on the ValKey constellation-generation counter) → ValKey → `config/compiled.php` (OPcache'd) → YAML parse | `Modules/Core/Utils/ConfigLoader.php` |
+| `TopologyParser` | Dependency pre-init at `initializeService()` — **hardcoded, not YAML-driven**: `resolveDependencies()` returns edges for ErrorManager/CacheManager/SecurityManager/APIManager only and `[]` for every other service; `isServiceRequired()`/`getServiceType()`/`getServiceImplementation()` ignore `services.yaml` entirely. **No circular-dependency detection.** Single call site: `gCore.php` | `Modules/Core/Utils/TopologyParser.php` |
 | `SelfContainedErrorHandler` | dependency-free logging used during early init before ErrorManager is available | `Modules/Core/Utils/SelfContainedErrorHandler.php` |
 | Per-manager private helpers/value-objects | e.g. AssetManager `convertFaceMappingToManifest`/`getFacePosition`; StateManager `getStateHashKey`/`serialize`/`notifyObservers`; `WooCommerceAdapter` concrete impl | (in respective manager dirs) |
 
@@ -301,16 +330,16 @@ The manager **class** is the API; the helper/trait/adapter/value-object classes 
 - **WordPress** (optional, `defined('ABSPATH')`): CookieManager/WordPressManager/VersionManager/StateManager register hooks and use `$wpdb`/options; UI and DB features no-op outside WP.
 
 ### 6.2 Dependency / init order (priority-ascending; `gCore.php` bootstrapRequiredServices)
-SecurityManager(1) → ErrorManager(2) → CacheManager(3) → TemplateManager(4)/StateManager(4)/WordPressManager(4) → FormatManager(5)/TopologyManager(5) → APIManager(6) → SEOManager(7) → OptimizationManager(8) → ManifestManager(9); feature tier CookieManager(12)/MetricsManager(15)/ResourceManager(23); extension tier 100+.
+SecurityManager(1) → ErrorManager(2)/CapabilityManager(2) → CacheManager(3) → TemplateManager(4)/StateManager(4)/WordPressManager(4) → FormatManager(5)/TopologyManager(5) → APIManager(6) → SEOManager(7) → OptimizationManager(8) → ManifestManager(9); feature tier CookieManager(12)/MetricsManager(15)/ResourceManager(23); extension tier 100+ (Translate 100, Inference 101, Analytics 102, Comms 104, Mollie 109, Ecommerce 110, Planning 112, Asset 115).
 
 > **`priority` orders initialization; the YAML `dependencies:` arrays do not.** `bootstrapRequiredServices` sorts by `priority` ascending and instantiates only the 7 services flagged `required: true` (Security, Error, Cache, Template, SEO, Optimization, Manifest) plus the separately-initialized `gnode_client`; everything else is lazy on first `getService()`. Per-service dependency pre-init goes through `TopologyParser::resolveDependencies()`, whose graph is hardcoded for four managers only — so a `dependencies:` entry in `services.yaml` is documentation, not a load-order instruction. **Nothing detects a dependency cycle at runtime** (§5: the cycle-detecting `DependencyResolver`/`DependencyBundle` pair is CLI-only).
 
 Key runtime edges: CookieManager → ErrorManager + CacheManager (**hard**, `gCore.php`). APIManager → SecurityManager (**hard 503** if absent) + StateManager (soft). ResourceManager → CacheManager/OptimizationManager/MetricsManager/StateManager (all optional, graceful). SecurityManager → StateManager (rate-limit tier-2) + gNode-Client (tier-0/1). VersionManager → CacheManager. SEOManager(stub) → InferenceManager(stub) ⇒ GEO returns error in CH1.
 
 ### 6.3 Adherence flags
-- **`services.yaml` role (assessed) + stale `class` reconciled.** `services.yaml` is NOT dead: `compile-config.php` compiles it into ValKey `{site_id}:gcore:config:services` (runtime fast-path) and it is the Tier-2 fallback (`gCore.php`); its `category`/`priority` fields are **load-bearing** — they drive init order (`gCore.php`). The `class:` field, however, is **vestigial for resolution**: `getService` reads it but `ExtensionResolver::resolve()` (from the authoritative `register.php`) **overrides** it (`gCore.php`) — which is exactly why the stale entries never broke anything. **RESOLVED 2026-06-22:** the 6 stub managers' `class:` was corrected from nonexistent `Base\…` paths to their actual `Stubs\…Stub` class, and `AssetManager` from the deleted `AssetManagerStub` to its real `Base\AssetManager` (matching `register.php`); a header note records that `register.php` is authoritative for class resolution. `category`/`priority` left intact (load-bearing). NB: re-run `compile-config.php` to refresh the ValKey copy.
-- **SecurityManager — NOT a stub (audit flag was a false positive).** `register.php` files it in `$baseManagers`; the source carries no "Stub/Simplified" self-label — the only `free_tier`/in-memory references are its legitimate runtime ValKey-absent fallback (`SecurityManager.php`), not a stub marker. It is a **REAL Base manager**; in-memory roles when ValKey is absent are a documented Base limitation, not a Pro gate. No source change needed.
-- **CommsManager vs COMMS wire contract (corrected).** The *manager-slot* stub (`getService('CommsManager')`) is inert. But the *admin/dashboard* class `gCore\Modules\Comms\CommsManager` (§3.8b) is a real CH1 producer/reader: it XADDs a test message and reads history on `{site_id}:gnode:comms:{env}`, adhering to the Geodineum-COMMS message contract.  **is implemented** end-to-end across the ecosystem: this class stamps top-level `environment` (`38b6a21`), and the Geodineum-COMMS daemon enforces the non-prod dry-run gate. (Bulk/programmatic comms dispatch is the CH2 `gcore-comms` Pro feature; CH1 exposes the admin test-send + dashboard reads.)
+- **`services.yaml` role.** `compile-config.php` compiles it into ValKey `{site_id}:gcore:config:services` (runtime fast-path) and it is the Tier-2 fallback (`gCore.php`); its `category`/`priority` fields are **load-bearing** — they drive init order. The `class:` field is **vestigial for resolution**: `getService` reads it but `ExtensionResolver::resolve()` (from the authoritative `register.php`) overrides it. Every manager row's `class:` equals its `register.php` class. `VersionManager` has no row, so `getService('VersionManager')` throws `Unknown service`. After editing `services.yaml`, re-run `compile-config.php` to refresh the ValKey copy.
+- **SecurityManager is a REAL Base manager.** `register.php` does not list it as a stub; in-memory roles when ValKey is absent are a documented Base limitation, not a Pro gate.
+- **CommsManager is a real in-tree class** (§2.13). The unreferenced `Stubs/CommsManagerStub.php` is not what `getService('CommsManager')` returns. The class stamps top-level `environment` on its test message and the Geodineum-COMMS daemon enforces the non-prod dry-run gate.
 
 ### 6.4 The universal lifecycle contract
 Every manager implements **`ModuleInterface`** (`Modules/Core/Interfaces/ModuleInterface.php`): `getInstance(): self`, `initialize(array $config=[]): void`, `getConfig(): array`, `updateConfig(array $config): void`, `isInitialized(): bool`, `getStatus(): array`. This is the single build-with lifecycle contract — document/expect it once across all managers. Extension-tier managers additionally implement `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface`, which **are** the public per-manager contracts. `MicroserviceInterface`/`MicroserviceFactoryInterface` (gCore health loop, `gCore.php`) are internal.
@@ -318,7 +347,63 @@ Every manager implements **`ModuleInterface`** (`Modules/Core/Interfaces/ModuleI
 ### 6.5 Extension-provided capabilities gCore consumes (cross-reference)
 gCore is a **consumer** of gNode signed daemon extensions, not their owner — those extensions compile into the gNode daemon (`GNODE_EXT_DIR`) and define their own contracts (print with **`geodineum daemon contract <ext>`**). The managers that reach them:
 - **TemplateManager / ResourceManager** → gNode-CMS template commands (`render_template`, `render_string`, `serve_fragment`) + content/asset commands.
-- **AssetManager / ResourceManager** → gNode-CMS `GNODE_ASSET_*` FCALLs + `asset_bundle` / `manifest_*` (the daemon background bundle builder).
+- **AssetManager / ResourceManager** → gNode-Client's asset and manifest methods, which issue gNode-CMS `GNODE_ASSET_*` FCALLs + `asset_bundle` / `manifest_*` (the daemon background bundle builder).
 - **CommsManager** (`Modules/Comms/CommsManager`) → the Geodineum-COMMS message contract (`{site_id}:gnode:comms:{env}`), not a gNode extension.
 
 These are wire dependencies on the **daemon's** surface; the authoritative definitions live in each extension's `CONTRACT.md` (`geodineum daemon contract cms|broker|observe|topo|signals`) and in `gNode/COMMAND_SCHEMA.md`, never duplicated here.
+
+---
+
+## 7. HOST SURFACES (WordPress MU-plugin, CLI, environment)
+
+### 7.1 Early page cache — `gcore-mu/early-page-cache.php`
+
+Runs at MU-plugin stage and serves a cached full page before WordPress loads. Reads only; the writer is gTemplate's full-page cache, and the two must agree on key and payload.
+
+| Aspect | Behaviour |
+|---|---|
+| Skipped | non-GET; CLI, cron, AJAX, XML-RPC; URIs containing `/wp-admin`, `/wp-login`, `/wp-signup`, `/wp-cron`, `/wp-json`; cookies `wordpress_logged_in*`, `comment_author*`, `gcore_viewkey`, `gan_access`, `geodine_alpha_door`, `__Host-geodine_alpha`; query params `preview`, `customize_changeset_uuid`, `wp-preview`, `nocache`, `alpha` |
+| Site id | `GCORE_SITE_ID` (server variable or env, `^[a-z0-9_]+$`), else `Host` without `www.` and port, dots and hyphens → `_` |
+| Key | `{<site>}:cache:page:<md5(path + sorted query without utm_source, utm_medium, utm_campaign, fbclid, gclid, ref)>` |
+| Read | `FCALL GNODE_CACHE_GET [key, site]`; payload JSON `{html, cached_at, headers}` |
+| Hit | `X-Cache: HIT-EARLY` (`HIT-EARLY-304` when `If-None-Match` equals the `ETag`), `ETag`, `Cache-Control: public, max-age=60, stale-while-revalidate=300`, `X-Cache-Age` |
+| Replayed headers | only `Content-Security-Policy` and `Strict-Transport-Security` lines from `payload.headers` (no CR/LF); nothing else becomes a header |
+| Miss / error | WordPress handles the request |
+
+### 7.2 WordPress REST routes (`gcore-mu/wp-hooks.php`, namespace `gcore/v1`)
+
+| Route | Method | Access |
+|---|---|---|
+| `/status`, `/health` | GET | public |
+| `/gnode-status`, `/services`, `/topology`, `/topology/schema` | GET | `manage_options` |
+| `/mollie/webhook` | POST | public callback; the manager re-fetches the payment rather than trusting the body |
+| `/planning/<action>` (`[a-z][a-z._]{1,48}`) | POST | decided in the route (planner by capability, agent by capability session cookie `__Host-gcore_plan`, else public) and checked again by `PlanningManager` |
+
+The wp-admin Comms page also registers AJAX actions `gcore_comms_save_settings`, `_test_channel`, `_get_messages`, `_get_stats`, `_get_global_stats`, `_get_all_messages`, `_get_sites` (nonce `gcore_comms_nonce`).
+
+### 7.3 Standalone helpers (`gcore-standalone.php`)
+
+`gcore_init(array $config = [])`, `gcore()`, `gcore_shutdown(bool $graceful = true)`, `gcore_is_initialized()`, `gcore_is_wordpress()`, `gcore_get_gnode_client()`, `gcore_get_template_manager()`, `gcore_get_topology_manager()`, `gcore_get_format_manager()`. `bootstrap.php` defines `gcore_get_error_manager()`, `gcore_get_cache_manager()`, `gcore_get_security_manager()`, `gcore_get_api_manager()`.
+
+### 7.4 CLI
+
+`php gCoreCLI.php <command>`: `help`, `list`, `status`, `service`, `topology`, `config`, `test`, `schema`, `dependency`, `check-capabilities`. Tools under `admin/cli/`: `capability-checker.php`, `config-manager.php`, `dependency-resolver.php`, `schema-validator.php`, `service-manager.php`. `scripts/compile-config.php` compiles `services.yaml` into ValKey and `config/compiled.php`; `scripts/gen-public-api.php` regenerates `PUBLIC_API.md`; `scripts/cli/gcore-contract.sh` prints this contract.
+
+### 7.5 Environment
+
+| Name | Read by | Meaning |
+|---|---|---|
+| `VALKEY_HOST`, `VALKEY_PORT` | `ConfigLoader`, `CacheManager`, `gNodeDetector`, MU loader | ValKey endpoint; defaults `127.0.0.1`, `47445` |
+| `VALKEY_USER`, `VALKEY_CREDS_PATH`, `VALKEY_PASSWORD_FILE` | `Bootstrap/EcosystemConfigLoader.php` | credential source (user; credential file path; password file override) |
+| `REDIS_HOST`, `REDIS_PORT` | `gNodeDetector` | fallback for `VALKEY_HOST` / `VALKEY_PORT` |
+| `GCORE_SITE_ID` | `ConfigLoader`, early page cache, `SelfContainedErrorHandler` (also as constant) | site id; wins over any Host-derived id |
+| `GCORE_BASE_PATH`, `GCORE_CONFIG_PATH`, `GCORE_CACHE_PATH`, `GCORE_LOG_PATH` | `bootstrap.php` | framework root and directories (also constants) |
+| `GCORE_PATH`, `GCORE_FRAMEWORK_PATH` (constant) | `gcore-mu/gcore-loader.php` | framework location for the MU loader; it falls back to `/opt/geodineum/gCore` |
+| `GCORE_LOG_LEVEL`, `GCORE_DEBUG`, `GCORE_DISPLAY_ERRORS` | `SelfContainedErrorHandler`, `gCore.php`, `ValKeyStorage`, `bootstrap.php` | logging verbosity (default `warning`); debug output; `1` shows PHP errors |
+| `GCORE_DISABLED_EXTENSIONS` | `ExtensionResolver` | comma list or `*`: pin the stub slot (§1.5) |
+| `GCORE_PRO_DIR` | `bootstrap.php` | Pro overlay directory (§1.6) |
+| `GCORE_OPEN_BASEDIR`, `GEODINEUM_LOG_DIR`, `GEODINEUM_BOOTSTRAP_FILE`, `GEODINEUM_BOOTSTRAP_DEV` | `bootstrap.php`, `Bootstrap/EcosystemConfigLoader.php` | per-pool `open_basedir`; log directory; ecosystem config file; `1` skips its ownership/mode check |
+| `GEODINEUM_ENV` | `gcore-mu/wp-hooks.php`, dashboard | environment name when `WP_ENVIRONMENT_TYPE` is unset |
+| `GNODE_TOPOLOGY_NAMESPACE` | MU hooks | topology namespace; default `geodineum` |
+| `GCORE_MIN_VERSION` | `gCore.php` | minimum supported version (default from config, else `0.1.0`) |
+| `GNODE_COMMS_SUPER_ADMINS` | `Modules/Comms/CommsManager` | constant: users who may reach every site's Comms page |

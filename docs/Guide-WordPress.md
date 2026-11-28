@@ -9,7 +9,7 @@ This guide provides instructions for installing and configuring gCore as a WordP
 Before installing gCore as a WordPress plugin, ensure your system meets these requirements:
 
 - WordPress 5.2 or higher
-- PHP 7.2 or higher (8.0+ recommended)
+- PHP 8.1 or higher
 - Redis or ValKey server (6.0+ recommended)
 - PHP extensions: json, mbstring, redis
 
@@ -141,12 +141,11 @@ define('GCORE_CONFIG_PATH', __DIR__ . '/gcore-config.yaml');
 gCore can also be configured using environment variables:
 
 ```php
-// In wp-config.php
-define('GCORE_ENVIRONMENT', 'production');
+// In wp-config.php (or the PHP pool environment)
 define('GCORE_SITE_ID', 'my_wordpress_site');
-define('GCORE_VALKEY_HOST', 'redis.example.com');
-define('GCORE_VALKEY_PORT', '6379');
-define('GCORE_VALKEY_AUTH', 'password');
+define('GCORE_LOG_LEVEL', 'warning');
+putenv('VALKEY_HOST=valkey.example.com');
+putenv('VALKEY_PORT=47445');
 ```
 
 ## Using gCore with WordPress

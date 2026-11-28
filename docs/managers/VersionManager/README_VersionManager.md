@@ -52,7 +52,7 @@ VersionManager maintains version numbers for cache groups:
 
 ```php
 $core = gCore::getInstance();
-$versionManager = $core->getService('VersionManager');
+$versionManager = VersionManager::getInstance();
 ```
 
 ### Direct Initialization
@@ -285,7 +285,7 @@ $vm->incrementAllVersions();
 
 ```php
 // In CacheManager or application code
-$vm = $core->getService('VersionManager');
+$vm = VersionManager::getInstance();
 $cm = $core->getService('CacheManager');
 
 // Get versioned key
