@@ -64,36 +64,53 @@ function gcore_early_cache_get_site_id(): string {
 }
 
 /**
+ * The page's cache path: its path and sorted query, tracking parameters and non-scalar values left out (must match
+ * gtemplate_page_cache_path_for). An array value (?x[]=1) used to reach urlencode() and end every such request in a
+ * TypeError before WordPress started.
+ */
+function gcore_early_cache_get_path(): string {
+    $parsed = parse_url($_SERVER['REQUEST_URI'] ?? '/');
+    $clean_path = $parsed['path'] ?? '/';
+    $query_parts = [];
+    $get_copy = $_GET;
+    ksort($get_copy);
+    foreach ($get_copy as $k => $v) {
+        if (!is_scalar($v) || in_array($k, ['utm_source', 'utm_medium', 'utm_campaign', 'fbclid', 'gclid', 'ref'], true)) {
+            continue;
+        }
+        $query_parts[] = urlencode((string) $k) . '=' . urlencode((string) $v);
+    }
+    $full_path = $clean_path === '' ? '/' : $clean_path;
+    if (!empty($query_parts)) {
+        $full_path .= '?' . implode('&', $query_parts);
+    }
+    return $full_path;
+}
+
+/**
  * Generate cache key (must match the theme-side page cache)
  */
 function gcore_early_cache_get_key(): string {
     $site_id = gcore_early_cache_get_site_id();
+    return "{{$site_id}}:cache:page:" . md5(gcore_early_cache_get_path());
+}
 
-    $path = $_SERVER['REQUEST_URI'] ?? '/';
-    $parsed = parse_url($path);
-    $clean_path = $parsed['path'] ?? '/';
-
-    // Include sorted query string
-    $query_parts = [];
-    if (!empty($_GET)) {
-        $get_copy = $_GET;
-        ksort($get_copy);
-        foreach ($get_copy as $k => $v) {
-            // Skip tracking/analytics params
-            if (in_array($k, ['utm_source', 'utm_medium', 'utm_campaign', 'fbclid', 'gclid', 'ref'])) {
-                continue;
-            }
-            $query_parts[] = urlencode($k) . '=' . urlencode($v);
-        }
+/**
+ * Whether a cached payload is the one gTemplate wrote for this page: its HMAC (over cached_at|path|html, with the
+ * secret gTemplate keeps in wp_options, MySQL, so a write to the cache alone cannot forge one) and its path. Without
+ * the check this path served whatever HTML sat under the key, and the theme's own read path's check was bypassed.
+ */
+function gcore_early_cache_verified(array $data, string $path): bool {
+    if (!function_exists('get_option')) {
+        return false;
     }
-
-    $full_path = $clean_path;
-    if (!empty($query_parts)) {
-        $full_path .= '?' . implode('&', $query_parts);
+    $secret = get_option('gtemplate_page_cache_hmac_secret', '');
+    if (!is_string($secret) || strlen($secret) < 32 || ($data['url'] ?? null) !== $path
+        || !is_string($data['html'] ?? null) || !is_string($data['hmac'] ?? null)) {
+        return false;
     }
-
-    $path_hash = md5($full_path);
-    return "{{$site_id}}:cache:page:{$path_hash}";
+    $expected = hash_hmac('sha256', (int) ($data['cached_at'] ?? 0) . '|' . $path . '|' . $data['html'], $secret);
+    return hash_equals($expected, $data['hmac']);
 }
 
 /**
@@ -180,7 +197,7 @@ function gcore_early_cache_serve(): void {
 
         if ($cached && is_string($cached)) {
             $data = json_decode($cached, true);
-            if ($data && !empty($data['html'])) {
+            if (is_array($data) && !empty($data['html']) && gcore_early_cache_verified($data, gcore_early_cache_get_path())) {
                 $cached_at = $data['cached_at'] ?? time();
                 $etag = '"' . md5($cache_key . ':' . $cached_at) . '"';
 
