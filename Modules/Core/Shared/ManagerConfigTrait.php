@@ -64,9 +64,11 @@ trait ManagerConfigTrait
      * merges {default}:gcore:config:<Manager> with
      * {site_id}:gcore:config:<Manager>, with site overrides winning.
      *
-     * On any failure (ValKey down, fcall unavailable, malformed
-     * response), returns an empty array — caller's own hardcoded
-     * defaults provide the floor.
+     * On any failure (ValKey down, fcall unavailable, a key the site's
+     * ACL refuses), returns an empty array — caller's own hardcoded
+     * defaults provide the floor — and says so once per process in the
+     * PHP error log. A shared default layer the site may not read is not
+     * a failure: the Lua side then merges nothing from it.
      *
      * @param object $storage fcall-capable storage adapter
      * @param string $siteId Per-site namespace (e.g. 'example_site')
@@ -76,8 +78,10 @@ trait ManagerConfigTrait
     protected function gcoreLoadConfig(object $storage, string $siteId, string $managerName): array
     {
         try {
+            $this->gcoreClearFcallError($storage);
             $result = $storage->fcall('GCORE_MGR_CONFIG_HGETALL', [], [$siteId, $managerName]);
             if (!is_array($result)) {
+                $this->gcoreReportReadFailure('GCORE_MGR_CONFIG_HGETALL', $siteId, $managerName, $this->gcoreFcallError($storage));
                 return [];
             }
             // Lua HGETALL response is flat [k1, v1, k2, v2, ...]
@@ -90,6 +94,7 @@ trait ManagerConfigTrait
             }
             return $assoc;
         } catch (\Throwable $e) {
+            $this->gcoreReportReadFailure('GCORE_MGR_CONFIG_HGETALL', $siteId, $managerName, $e->getMessage());
             return [];
         }
     }
@@ -105,12 +110,17 @@ trait ManagerConfigTrait
     protected function gcoreGetConfig(object $storage, string $siteId, string $managerName, string $key, $default = null)
     {
         try {
+            $this->gcoreClearFcallError($storage);
             $value = $storage->fcall('GCORE_MGR_CONFIG_GET', [], [$siteId, $managerName, $key]);
             if ($value === null || $value === false || $value === '') {
+                if ($value === false && ($why = $this->gcoreFcallError($storage)) !== '') {
+                    $this->gcoreReportReadFailure('GCORE_MGR_CONFIG_GET', $siteId, $managerName, $why);
+                }
                 return $default;
             }
             return $this->gcoreDecodeConfigValue($value);
         } catch (\Throwable $e) {
+            $this->gcoreReportReadFailure('GCORE_MGR_CONFIG_GET', $siteId, $managerName, $e->getMessage());
             return $default;
         }
     }
@@ -139,6 +149,53 @@ trait ManagerConfigTrait
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    /**
+     * A config or secret read that failed is said once per process (per
+     * function, site and manager) in the PHP error log, never swallowed:
+     * the manager then runs on its built-in defaults, and nothing else
+     * would show it. The message names the call and the reason, never a value.
+     */
+    private function gcoreReportReadFailure(string $fn, string $siteId, string $managerName, string $why): void
+    {
+        static $said = [];
+        $k = $fn . '|' . $siteId . '|' . $managerName;
+        if (isset($said[$k])) {
+            return;
+        }
+        $said[$k] = true;
+        error_log(sprintf('[gCore] %s %s/%s failed (%s); %s runs on its built-in defaults',
+            $fn, $siteId, $managerName, $why !== '' ? $why : 'no result', $managerName));
+    }
+
+    /**
+     * phpredis answers an error reply with false and keeps its text as the
+     * connection's last error; cleared before a call, read after it, that
+     * text tells a refused call from an absent value.
+     */
+    private function gcoreClearFcallError(object $storage): void
+    {
+        try {
+            if (method_exists($storage, 'getRedis')) {
+                $storage->getRedis()->clearLastError();
+            }
+        } catch (\Throwable $e) {
+            // No phpredis connection to ask: nothing to clear.
+        }
+    }
+
+    private function gcoreFcallError(object $storage): string
+    {
+        try {
+            if (method_exists($storage, 'getRedis')) {
+                $e = $storage->getRedis()->getLastError();
+                return is_string($e) ? $e : '';
+            }
+        } catch (\Throwable $e) {
+            // No phpredis connection to ask.
+        }
+        return '';
     }
 
     /**
@@ -318,12 +375,17 @@ trait ManagerConfigTrait
     protected function gcoreGetSecret(object $storage, string $siteId, string $managerName, string $key, $default = null)
     {
         try {
+            $this->gcoreClearFcallError($storage);
             $value = $storage->fcall('GCORE_MGR_SECRETS_GET', [], [$siteId, $managerName, $key]);
             if ($value === null || $value === false || $value === '') {
+                if ($value === false && ($why = $this->gcoreFcallError($storage)) !== '') {
+                    $this->gcoreReportReadFailure('GCORE_MGR_SECRETS_GET', $siteId, $managerName, $why);
+                }
                 return $default;
             }
             return $this->gcoreDecodeConfigValue($value);
         } catch (\Throwable $e) {
+            $this->gcoreReportReadFailure('GCORE_MGR_SECRETS_GET', $siteId, $managerName, $e->getMessage());
             return $default;
         }
     }
