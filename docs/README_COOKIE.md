@@ -8,6 +8,8 @@ Part of [gCore](../README.md) · first-party **Base** manager (full implementati
 
 CookieManager handles GDPR cookie consent, stores cookies encrypted (AES-256-CBC, encrypt-then-MAC with HMAC-SHA256), tracks expiry, and integrates with WordPress privacy (exporters and erasers). It has hard dependencies on ErrorManager and CacheManager.
 
+Consent is per visitor: it lives in the visitor's own cookie `gcore_consent` (`CookieManager::CONSENT_COOKIE`, the allowed categories joined by `.`, e.g. `essential.analytics`), read on each request and written by `updateConsent()`. The site stores none, so the privacy exporter and eraser have nothing tied to an address. Pages are cached for every visitor, so anything that must follow a visitor's consent on a cached page has to check it in the browser.
+
 ## Usage
 
 ```php

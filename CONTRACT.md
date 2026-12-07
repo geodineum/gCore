@@ -190,7 +190,7 @@ Evidence: `Modules/Core/Seams.php`; `bootstrap.php` (Pro overlay);
 
 ### 2.8 CookieManager
 - **Access:** `getService('CookieManager')` or `CookieManager::getInstance()`. Source: `CookieManager.php`; `services.yaml` (category=feature, priority=12, deps `[ErrorManager, CacheManager]`).
-- **Role:** GDPR cookie consent, AES-256-CBC encrypt-then-MAC (HMAC-SHA256), WordPress privacy integration, expiry tracking.
+- **Role:** GDPR cookie consent (per visitor, in the visitor's own `gcore_consent` cookie; nothing stored on the site), AES-256-CBC encrypt-then-MAC (HMAC-SHA256), WordPress privacy integration, expiry tracking.
 - **Key public methods:** `setCookie(string $name, $value, array $options=[], ?string $category=null): bool`; `getCookie(string $name, $default=null): mixed`; `deleteCookie(string $name): bool`; `getCookieExpiry/extendCookieExpiry/refreshCookie/getCookiesExpiringSoon/getExpiredCookies/cleanupExpiredTracking`; `hasConsent(string $category): bool`; `updateConsent(array $preferences): bool`; `displayConsentBanner(): void`; `registerExporter/exportPersonalData/registerEraser/erasePersonalData` (GDPR privacy tools).
 - **CH1:** REAL BASE, full parity. WordPress-conditional UI (banner, admin page, privacy hooks) is a no-op outside `ABSPATH`. Hard deps on ErrorManager + CacheManager (thrown from `CookieManager.php` if absent).
 

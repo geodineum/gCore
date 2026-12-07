@@ -124,6 +124,13 @@ class CookieManager implements ModuleInterface {
     /** @var array Tracked cookies with expiry metadata */
     private $trackedCookies = [];
 
+    /**
+     * The visitor's consent, kept in the visitor's own browser: the categories they allowed, joined by '.', always
+     * led by 'essential' ("essential.analytics"). It used to live under one key per site and node, so the last
+     * visitor's choice was every visitor's consent (one "accept all" turned tracking on for everyone).
+     */
+    public const CONSENT_COOKIE = 'gcore_consent';
+
     /** @var string Cache key for cookie tracking */
     private const COOKIE_TRACKING_KEY = 'cookie_tracking_';
 
@@ -639,13 +646,13 @@ class CookieManager implements ModuleInterface {
      */
     public function displayConsentBanner(): void {
         // Skip if disabled or if theme provides its own banner
-        if (!$this->config['enabled'] || !$this->config['display_banner'] || $this->hasAllConsent()) {
+        // Not on this visitor's consent: the page is cached and served to every visitor; the script hides it.
+        if (!$this->config['enabled'] || !$this->config['display_banner']) {
             return;
         }
 
         $siteId = $this->nodeMetadata['site_id'] ?? 'default';
-        $restUrl = function_exists('rest_url') ? rest_url('gcore/v1/cookie-consent') : '/wp-json/gcore/v1/cookie-consent';
-        $nonce = function_exists('wp_create_nonce') ? wp_create_nonce('wp_rest') : '';
+        $maxAge = (int) $this->config['consent_duration'];
 
         // Simple consent banner
         echo '<div id="gCore-cookie-consent" style="position:fixed;bottom:0;left:0;right:0;background:#000;color:#fff;padding:20px;z-index:9999;">';
@@ -675,11 +682,10 @@ class CookieManager implements ModuleInterface {
         save: function(prefs) {
             localStorage.setItem(consentKey, JSON.stringify({ preferences: prefs, timestamp: Date.now() }));
             banner.style.display = "none";
-            fetch("' . esc_js($restUrl) . '", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-WP-Nonce": "' . esc_js($nonce) . '" },
-                body: JSON.stringify(prefs)
-            }).catch(function(e) { console.log("Cookie consent save:", e); });
+            // The server reads this visitor\'s choice from their own cookie (CookieManager::CONSENT_COOKIE).
+            var granted = ["essential"];
+            ["functional", "analytics", "marketing"].forEach(function(c) { if (prefs[c]) { granted.push(c); } });
+            document.cookie = "' . self::CONSENT_COOKIE . '=" + granted.join(".") + "; path=/; max-age=' . $maxAge . '; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
         }
     };
 })();
@@ -741,28 +747,40 @@ class CookieManager implements ModuleInterface {
      * Load consent preferences
      */
     private function loadPreferences(): void {
-        if (!$this->cache) {
-            return;
+        $this->preferences = [];
+        $raw = $_COOKIE[self::CONSENT_COOKIE] ?? null;
+        if (!is_string($raw) || $raw === '') {
+            return; // no choice yet: only essential cookies
         }
-
-        $key = 'cookie_preferences_' . $this->nodeMetadata['site_id'] . '_' . $this->nodeMetadata['node_id'];
-        $stored = $this->cache->get($key);
-
-        if ($stored) {
-            $this->preferences = $stored;
+        $granted = explode('.', $raw);
+        foreach (self::COOKIE_CATEGORIES as $category => $settings) {
+            $this->preferences[$category] = $settings['required'] || in_array($category, $granted, true);
         }
     }
 
     /**
-     * Store consent preferences
+     * Store this visitor's consent in their consent cookie (and in $_COOKIE for the rest of this request).
      */
     private function storePreferences(): void {
-        if (!$this->cache) {
-            return;
+        $granted = ['essential'];
+        foreach (self::COOKIE_CATEGORIES as $category => $settings) {
+            if (!$settings['required'] && ($this->preferences[$category] ?? false) === true) {
+                $granted[] = $category;
+            }
         }
-
-        $key = 'cookie_preferences_' . $this->nodeMetadata['site_id'] . '_' . $this->nodeMetadata['node_id'];
-        $this->cache->set($key, $this->preferences, $this->config['consent_duration']);
+        $value = implode('.', $granted);
+        $_COOKIE[self::CONSENT_COOKIE] = $value;
+        if (function_exists('setcookie') && !headers_sent()) {
+            setcookie(self::CONSENT_COOKIE, $value, [
+                'expires' => time() + (int) $this->config['consent_duration'],
+                'path' => '/',
+                'secure' => (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on'),
+                // Readable by script: a theme's banner may write the same cookie client-side (consent is not a
+                // secret). Lax, not Strict: a visitor arriving from a link on another site keeps their choice.
+                'httponly' => false,
+                'samesite' => 'Lax',
+            ]);
+        }
     }
 
     /**
@@ -876,20 +894,6 @@ class CookieManager implements ModuleInterface {
     }
 
     /**
-     * Check if all consent is granted
-     *
-     * @return bool All consent granted
-     */
-    private function hasAllConsent(): bool {
-        foreach (self::COOKIE_CATEGORIES as $category => $settings) {
-            if (!$settings['required'] && !$this->hasConsent($category)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /**
      * Register data exporter (WordPress-specific)
      *
      * @param array $exporters Existing exporters
@@ -912,17 +916,9 @@ class CookieManager implements ModuleInterface {
      * @api
      */
     public function exportPersonalData(string $email_address): array {
-        return [
-            'data' => [[
-                'group_id' => 'cookie-consent',
-                'group_label' => 'Cookie Consent',
-                'item_id' => 'preferences',
-                'data' => [
-                    ['name' => 'Preferences', 'value' => json_encode($this->preferences)]
-                ]
-            ]],
-            'done' => true
-        ];
+        // Consent is kept in each visitor's own browser, not on the site: there is nothing tied to an address to
+        // export (this used to export the shared consent record as if it were this person's).
+        return ['data' => [], 'done' => true];
     }
 
     /**
@@ -948,11 +944,9 @@ class CookieManager implements ModuleInterface {
      * @api
      */
     public function erasePersonalData(string $email_address): array {
-        $this->preferences = [];
-        $this->storePreferences();
-
+        // Nothing is stored on the site (see exportPersonalData); this used to wipe the shared consent record.
         return [
-            'items_removed' => true,
+            'items_removed' => false,
             'items_retained' => false,
             'messages' => [],
             'done' => true
