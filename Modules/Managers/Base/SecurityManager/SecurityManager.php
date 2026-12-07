@@ -81,6 +81,9 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
     private function __construct() {
     }
     
+    /** @var string|null Per-request fallback CSRF session binding token */
+    private ?string $csrfSessionBinding = null;
+
     /**
      * Capability vector for GeometricTopology integration
      * 
@@ -400,10 +403,16 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
             return false;
         }
 
+        $binding = $this->resolveCsrfSessionBinding(false);
+
         // Check session-stored tokens first (preferred)
         if (session_status() === PHP_SESSION_ACTIVE && isset($_SESSION['_csrf_tokens'][$action])) {
             $stored = $_SESSION['_csrf_tokens'][$action];
             if (isset($stored['token'], $stored['expires']) && $stored['expires'] > time()) {
+                if (isset($stored['session_binding']) && $binding !== null
+                    && !hash_equals((string) $stored['session_binding'], $binding)) {
+                    return false;
+                }
                 return hash_equals($stored['token'], $token);
             }
             // Token expired, remove it
@@ -411,11 +420,18 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
             return false;
         }
 
-        // Fallback to distributed state via ValKey (cross-worker validation)
-        $key = $this->getCsrfStorageKey($action);
+        // Distributed state validation MUST be bound to an active caller session.
+        // Without a session binding, refuse (never share one site-wide CSRF key across users).
+        if ($binding === null) {
+            return false;
+        }
+
+        $key = $this->getCsrfStorageKey($action, $binding);
         $stored = $this->getDistributedState($key);
         if ($stored !== null && is_array($stored)) {
-            if (isset($stored['token'], $stored['expires']) && $stored['expires'] > time()) {
+            if (isset($stored['token'], $stored['expires'], $stored['session_binding'])
+                && $stored['expires'] > time()
+                && hash_equals((string) $stored['session_binding'], $binding)) {
                 return hash_equals($stored['token'], $token);
             }
         }
@@ -428,7 +444,7 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
      *
      * Creates a cryptographically secure random token bound to:
      * - The specific action
-     * - The current session (when available)
+     * - The current session (PHP session, WP session token, authenticated user, or HttpOnly cookie)
      * - An expiration time
      *
      * @param string $action Action name to bind token to
@@ -440,10 +456,12 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
         // Generate cryptographically secure random token
         $token = bin2hex(random_bytes(32));
         $expires = time() + $ttl;
+        $binding = $this->resolveCsrfSessionBinding(true);
 
         $tokenData = [
             'token' => $token,
-            'expires' => $expires
+            'expires' => $expires,
+            'session_binding' => $binding,
         ];
 
         // Store in session if available (preferred - survives across requests)
@@ -454,8 +472,8 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
             $_SESSION['_csrf_tokens'][$action] = $tokenData;
         }
 
-        // Also store in distributed state via ValKey (cross-worker validation)
-        $key = $this->getCsrfStorageKey($action);
+        // Also store in distributed state via ValKey scoped strictly to this session binding
+        $key = $this->getCsrfStorageKey($action, $binding);
         $this->setDistributedState($key, $tokenData);
 
         return $token;
@@ -472,19 +490,74 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
             unset($_SESSION['_csrf_tokens'][$action]);
         }
 
-        // Clear from distributed state
-        $key = $this->getCsrfStorageKey($action);
-        $this->setDistributedState($key, null);
+        $binding = $this->resolveCsrfSessionBinding(false);
+        if ($binding !== null) {
+            $key = $this->getCsrfStorageKey($action, $binding);
+            $this->setDistributedState($key, null);
+        }
     }
 
     /**
-     * Get storage key for CSRF token
+     * Derive a per-session binding digest so CSRF tokens are never shared
+     * across different visitors or sessions on the same site.
+     *
+     * @param bool $createIfMissing When true (token generation), mint an HttpOnly
+     *                              binding cookie if no session exists yet.
+     * @return string|null 64-hex SHA-256 binding digest, or null if unbound during validation
+     */
+    private function resolveCsrfSessionBinding(bool $createIfMissing): ?string {
+        if (session_status() === PHP_SESSION_ACTIVE && session_id() !== '') {
+            return hash('sha256', 'php:' . session_id());
+        }
+
+        if (function_exists('wp_get_session_token')) {
+            $wpTok = (string) wp_get_session_token();
+            if ($wpTok !== '') {
+                return hash('sha256', 'wp:' . $wpTok);
+            }
+        }
+
+        if (isset($_COOKIE['gcore_csrf_sid']) && is_string($_COOKIE['gcore_csrf_sid'])
+            && preg_match('/^[a-f0-9]{64}$/', $_COOKIE['gcore_csrf_sid']) === 1) {
+            return hash('sha256', 'cookie:' . $_COOKIE['gcore_csrf_sid']);
+        }
+
+        if ($this->csrfSessionBinding !== null) {
+            return $this->csrfSessionBinding;
+        }
+
+        if (!$createIfMissing) {
+            return null;
+        }
+
+        $raw = bin2hex(random_bytes(32));
+        $_COOKIE['gcore_csrf_sid'] = $raw;
+        $this->csrfSessionBinding = hash('sha256', 'cookie:' . $raw);
+
+        if (!headers_sent()) {
+            $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+                || (($_SERVER['SERVER_PORT'] ?? null) == 443);
+            setcookie('gcore_csrf_sid', $raw, [
+                'expires' => 0,
+                'path' => '/',
+                'secure' => $secure,
+                'httponly' => true,
+                'samesite' => 'Lax',
+            ]);
+        }
+
+        return $this->csrfSessionBinding;
+    }
+
+    /**
+     * Get storage key for CSRF token, scoped to site + session binding + action.
      *
      * @param string $action Action name
+     * @param string $sessionBinding Per-session binding digest
      * @return string Storage key
      */
-    private function getCsrfStorageKey(string $action): string {
-        return $this->nodeMetadata['site_id'] . ':csrf:' . $action;
+    private function getCsrfStorageKey(string $action, string $sessionBinding): string {
+        return $this->nodeMetadata['site_id'] . ':csrf:' . $sessionBinding . ':' . $action;
     }
 
     // ========================================================================
@@ -971,8 +1044,40 @@ class SecurityManager implements ModuleInterface, SecurityCapabilityInterface {
         }
 
         unset($this->apiKeys[$apiKey]);
+        $this->deleteAPIKeyFromStorage($apiKey);
         $this->saveAPIKeys();
         return true;
+    }
+
+    /**
+     * Remove a single revoked API key field from persistent storage (HDEL).
+     * Without an explicit HDEL, saveAPIKeys() only HSETs remaining keys and
+     * leaves revoked keys active in ValKey across restarts/reloads.
+     *
+     * @param string $apiKey API key to delete
+     * @return void
+     */
+    private function deleteAPIKeyFromStorage(string $apiKey): void {
+        $siteId = $this->nodeMetadata['site_id'];
+        $hashKey = "{$siteId}:api_keys";
+
+        if ($this->gNodeClient !== null) {
+            try {
+                if (method_exists($this->gNodeClient, 'luaHDel')) {
+                    $this->gNodeClient->luaHDel($hashKey, $apiKey);
+                    return;
+                }
+                if (method_exists($this->gNodeClient, 'getStorage')) {
+                    $storage = $this->gNodeClient->getStorage();
+                    if ($storage !== null && method_exists($storage, 'hDel')) {
+                        $storage->hDel($hashKey, $apiKey);
+                        return;
+                    }
+                }
+            } catch (\Throwable $e) {
+                error_log("[gCore] SecurityManager::deleteAPIKeyFromStorage gNodeClient failed: {$e->getMessage()}");
+            }
+        }
     }
 
     /**
