@@ -63,11 +63,12 @@ fi
 
 # Build redis-cli args — only use --user if VALKEY_USER is explicitly set
 # (fresh installs use the default user with requirepass, not an admin ACL user)
+# The password goes in the environment (REDISCLI_AUTH), never argv (-a): any local
+# user reads /proc/<pid>/cmdline, while /proc/<pid>/environ is the owner's alone.
 CLI_ARGS=(-p "$VALKEY_PORT" -h "$VALKEY_HOST" --no-auth-warning)
-if [[ -n "$VALKEY_USER" ]] && [[ -n "$VALKEY_PASSWORD" ]]; then
-    CLI_ARGS+=(--user "$VALKEY_USER" -a "$VALKEY_PASSWORD")
-elif [[ -n "$VALKEY_PASSWORD" ]]; then
-    CLI_ARGS+=(-a "$VALKEY_PASSWORD")
+if [[ -n "$VALKEY_PASSWORD" ]]; then
+    export REDISCLI_AUTH="$VALKEY_PASSWORD"
+    [[ -n "$VALKEY_USER" ]] && CLI_ARGS+=(--user "$VALKEY_USER")
 fi
 
 # ── Validation ──────────────────────────────────────────────
