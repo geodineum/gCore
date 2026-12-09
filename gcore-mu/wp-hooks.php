@@ -706,6 +706,9 @@ add_action('rest_api_init', function() {
 if (!defined('GCORE_PLAN_COOKIE')) {
     define('GCORE_PLAN_COOKIE', '__Host-gcore_plan');
 }
+if (!defined('GCORE_PLAN_CLIENT_COOKIE')) {
+    define('GCORE_PLAN_CLIENT_COOKIE', '__Host-gcore_plan_client');
+}
 
 /** The site's PlanningManager (Pro or the refusing stub), initialized for this request. */
 function gcore_planning_manager() {
@@ -741,17 +744,23 @@ function gcore_planning_rate_ok(string $action, int $limit = 20): bool {
     return !empty($r['allowed']);
 }
 
-function gcore_planning_actor(): array {
+function gcore_planning_actor(string $action = ''): array {
     if (is_user_logged_in() && (current_user_can('gcore_plan') || current_user_can('manage_options'))) {
         return ['kind' => 'planner', 'id' => 'wp:' . get_current_user_id()];
+    }
+    if (strpos($action, 'client.') === 0) {
+        $cid = isset($_COOKIE[GCORE_PLAN_CLIENT_COOKIE]) ? (string)$_COOKIE[GCORE_PLAN_CLIENT_COOKIE] : '';
+        if ($cid !== '') {
+            return ['kind' => 'agent', 'session' => $cid];
+        }
     }
     $sid = isset($_COOKIE[GCORE_PLAN_COOKIE]) ? (string)$_COOKIE[GCORE_PLAN_COOKIE] : '';
     return $sid !== '' ? ['kind' => 'agent', 'session' => $sid] : ['kind' => 'public'];
 }
 
-function gcore_planning_session_cookie(string $sid, int $expiresMs): void {
-    setcookie(GCORE_PLAN_COOKIE, $sid, ['expires' => intdiv($expiresMs, 1000), 'path' => '/', 'secure' => true,
-                                        'httponly' => true, 'samesite' => 'Lax']);
+function gcore_planning_session_cookie(string $sid, int $expiresMs, string $cookie = GCORE_PLAN_COOKIE): void {
+    setcookie($cookie, $sid, ['expires' => intdiv($expiresMs, 1000), 'path' => '/', 'secure' => true,
+                              'httponly' => true, 'samesite' => 'Lax']);
 }
 
 function gcore_rest_planning(\WP_REST_Request $request): \WP_REST_Response {
@@ -760,17 +769,21 @@ function gcore_rest_planning(\WP_REST_Request $request): \WP_REST_Response {
     if (!is_object($manager) || !method_exists($manager, 'handle')) {
         return new \WP_REST_Response(['ok' => false, 'code' => 'unavailable', 'error' => 'planning is not available'], 503);
     }
-    $actor = gcore_planning_actor();
+    $actor = gcore_planning_actor($action);
     if ($actor['kind'] === 'public' && !gcore_planning_rate_ok($action)) {
         return new \WP_REST_Response(['ok' => false, 'code' => 'rate_limited', 'error' => 'too many attempts; try again in a few minutes'], 429);
     }
     $input = $request->get_json_params();
     $result = $manager->handle((string)(gcore_admin_site_id() ?? 'default'), $action, is_array($input) ? $input : [], $actor);
-    if ($action === 'link.exchange' && !empty($result['ok'])) {
-        gcore_planning_session_cookie((string)$result['result']['session'], (int)$result['result']['expires_ms']);
+    if (($action === 'link.exchange' || $action === 'client.exchange') && !empty($result['ok'])) {
+        gcore_planning_session_cookie(
+            (string)$result['result']['session'],
+            (int)$result['result']['expires_ms'],
+            $action === 'client.exchange' ? GCORE_PLAN_CLIENT_COOKIE : GCORE_PLAN_COOKIE
+        );
         unset($result['result']['session']);
     }
-    $codes = ['forbidden' => 403, 'not_found' => 404, 'invalid' => 400, 'conflict' => 409, 'unavailable' => 503, 'internal' => 500];
+    $codes = ['forbidden' => 403, 'not_found' => 404, 'invalid' => 400, 'conflict' => 409, 'unavailable' => 503, 'rate_limited' => 429, 'internal' => 500];
     $response = new \WP_REST_Response($result, empty($result['ok']) ? ($codes[$result['code'] ?? 'internal'] ?? 400) : 200);
     $response->header('Cache-Control', 'no-store');
     $response->header('Referrer-Policy', 'no-referrer');
@@ -822,12 +835,58 @@ add_action('template_redirect', function () {
         echo $r['result']['ics'];
         exit;
     }
+    if ($path === '/plan/mine') {
+        // The client's own page: exchange ?t= for the client cookie and redirect without the token,
+        // or render the page for the cookie holder.
+        if (isset($_GET['t']) && is_string($_GET['t'])) {
+            $r = gcore_planning_rate_ok('landing')
+                ? $manager->handle($site, 'client.exchange', ['token' => (string)$_GET['t']], ['kind' => 'public'])
+                : ['ok' => false];
+            if (!empty($r['ok'])) {
+                gcore_planning_session_cookie((string)$r['result']['session'], (int)$r['result']['expires_ms'], GCORE_PLAN_CLIENT_COOKIE);
+            }
+            wp_safe_redirect(home_url('/plan/mine' . (empty($r['ok']) ? '?link=invalid' : '')), 303);
+            exit;
+        }
+        $cid = isset($_COOKIE[GCORE_PLAN_CLIENT_COOKIE]) ? (string)$_COOKIE[GCORE_PLAN_CLIENT_COOKIE] : '';
+        $html = $cid !== '' && method_exists($manager, 'renderClient')
+            ? $manager->renderClient($site, $cid, [
+                'rest' => esc_url_raw(rest_url('gcore/v1/planning/')),
+                'book_url' => esc_url_raw(home_url('/plan/book')),
+            ])
+            : null;
+        if (!is_string($html)) {
+            $lang = function_exists('get_locale') ? (string)get_locale() : 'en';
+            if (method_exists($manager, 'manager')) {
+                try {
+                    $st = $manager->manager('SettingsManager');
+                    if (is_object($st) && method_exists($st, 'get')) {
+                        $lang = (string)($st->get($site)['language'] ?? $lang);
+                    }
+                } catch (\Throwable $e) {
+                }
+            }
+            $msg = class_exists('\\gCore\\Planning\\Support\\Text')
+                ? \gCore\Planning\Support\Text::t(\gCore\Planning\Support\Text::lang($lang), 'client_invalid')
+                : 'This link is not valid any more. Book again and you get a new one.';
+            $html = '<div class="gcore-planning-client"><p>' . esc_html($msg) . '</p></div>';
+        }
+        status_header(200);
+        get_header();
+        echo $html;
+        get_footer();
+        exit;
+    }
     if ($path !== '/plan') {
-        // A page behind one link (an offer, a freed place, a review): shown, never used up
-        // by opening it; its buttons act.
+        // A page behind one link (an offer, a freed place, a review, or /plan/book): shown, never
+        // used up by opening it; its buttons act.
+        $page = substr($path, 6);
+        $opts = ['rest' => esc_url_raw(rest_url('gcore/v1/planning/'))];
+        if ($page === 'book' && isset($_COOKIE[GCORE_PLAN_CLIENT_COOKIE]) && (string)$_COOKIE[GCORE_PLAN_CLIENT_COOKIE] !== '') {
+            $opts['client'] = (string)$_COOKIE[GCORE_PLAN_CLIENT_COOKIE];
+        }
         $html = method_exists($manager, 'renderLink')
-            ? $manager->renderLink($site, substr($path, 6), isset($_GET['t']) && is_string($_GET['t']) ? (string)$_GET['t'] : '',
-                ['rest' => esc_url_raw(rest_url('gcore/v1/planning/'))])
+            ? $manager->renderLink($site, $page, isset($_GET['t']) && is_string($_GET['t']) ? (string)$_GET['t'] : '', $opts)
             : null;
         if (!is_string($html)) {
             return;
