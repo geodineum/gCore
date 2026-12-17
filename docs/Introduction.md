@@ -386,7 +386,7 @@ gCore uses a hierarchical configuration system with YAML files. Configuration ca
 
 - `default_config.yaml`: Base configuration for all environments
 - `environments/{env}.yaml`: Environment-specific configuration
-- `service_topology.yaml`: Service topology configuration
+- `services.yaml`: Service topology configuration
 - `dependencies.yaml`: Service dependency configuration
 - `traits/{manager}/{trait}.yaml`: Trait-specific configuration
 

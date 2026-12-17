@@ -70,7 +70,7 @@ Get full status including gNode connection and metrics.
     'registered_formats' => 5,
     'metrics' => [...],
     'node_metadata' => [...],
-    'capability_vector' => [...]
+    'capability_vector' => [...] // declared capabilities map
 ]
 ```
 
@@ -81,7 +81,7 @@ Get current configuration.
 Update configuration at runtime.
 
 #### `getCapabilityVector(): array`
-Get capability vector for gNode registration.
+Get declared capabilities for gNode registration (`getCapabilityVector()` is the literal PHP method name).
 
 #### `getMetrics(): array`
 Get format operation metrics.

@@ -91,7 +91,7 @@ Get current configuration.
 Update configuration at runtime.
 
 #### `getCapabilityVector(): array`
-Get capability vector for gNode registration.
+Get declared capabilities for gNode registration (`getCapabilityVector()` is the literal PHP method name).
 
 #### `getStatistics(): array`
 Get resource statistics.

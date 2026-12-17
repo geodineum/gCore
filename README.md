@@ -22,7 +22,7 @@ It runs in three shapes - a WordPress MU-plugin, a standalone PHP library, or Do
 
 The build-with surface is the **container** and the **manager classes** - nothing beneath them.
 
-- **Container** - `gCore::getInstance()`, then `initialize(array $config)`, then `getService(string $name)`. This is the only entry point; it returns a manager by name, by capability alias, or by capability vector.
+- **Container** - `gCore::getInstance()`, then `initialize(array $config)`, then `getService(string $name)`. This is the only entry point; it returns a manager by name, by capability alias, or by capability requirements (axis⇒word/range map).
 - **Managers** - every first-party manager is reached through `getService()`. A manager's class and its `Modules/Core/Interfaces/Extensions/<Name>ManagerInterface` are its public contract; every manager also implements the universal `ModuleInterface` lifecycle.
 - **Internal** - the helpers, traits, adapters, value objects, the `ExtensionResolver`, and the storage plumbing beneath the managers are not part of the surface and may change between releases.
 
@@ -58,7 +58,7 @@ Stubs give a stable interface now; some (Template, Metrics, Analytics) provide a
 |---|---|---|
 | TemplateManager | `geodineum/gcore-template` | Tera templating via the gNode daemon |
 | SEOManager | `geodineum/gcore-seo` | Persisted SEO + AI/GEO meta generation |
-| InferenceManager | `geodineum/gcore-inference` | LLM inference via the gNode LLM tier |
+| InferenceManager | `geodineum/gcore-inference` | LLM inference via gNode-routed inference services |
 | TranslateManager | `geodineum/gcore-translate` | Translation pipeline via Geodine |
 | AnalyticsManager | `geodineum/gcore-analytics` | Visitor journeys, multi-day analytics |
 | MetricsManager | `geodineum/gcore-metrics` | Full metric detail + history |

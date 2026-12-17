@@ -9,7 +9,7 @@ SPR: gCore = manager-of-managers PHP framework (WP + standalone) over gNode-Clie
 → ALL first-party managers = PUBLIC build-with surface ∀ manager. CH1 status splits on ON-DISK reality, not services.yaml.
 
 ## ::ANCHOR
-container = gCore::getInstance() (gCore.php) → initialize() (gCore.php) → getService(name|alias) (gCore.php).
+container = gCore::getInstance() (gCore.php) → initialize() (gCore.php) → getService(name|alias|capabilities) (gCore.php; capabilities = axis⇒word/range map on component layer).
 capability aliases = 16 aliases → 6 managers (gCore.php: CAPABILITY_ALIAS_MAP):
   security|auth|crypto → SecurityManager
   cache|storage → CacheManager
@@ -52,7 +52,7 @@ dep pre-init = TopologyParser::resolveDependencies (gCore.php, sole call site) =
 builder boots: gCore::getInstance()->initialize($config) → $gCore->getService('<alias|Name>').
   getService aliases → 6 managers (see ::ANCHOR). Non-aliased Base managers → getService('<Name>Manager').
   getInstance()-only managers (no getService alias, no services.yaml row; getService throws Unknown service): VersionManager.
-each manager surfaces: ModuleInterface lifecycle + getCapabilityVector() + its <Name>ManagerInterface methods.
+each manager surfaces: ModuleInterface lifecycle + getCapabilityVector() (literal PHP method returning declared capabilities) + its <Name>ManagerInterface methods.
 gCore introspection: getExtensionStatus() (installed/mode full|stub/class/package), getMissingExtensionPackages(), getServiceRegistry(), getStatus(), isHealthy(), getVersion() (0.2.0), stopService(), enableTestMode()/isTestMode().
 gCore ::CONTRACT also covers host surfaces (CONTRACT.md §6.5 extension cross-reference: `geodineum daemon contract <ext>`; §7 early page cache, REST, standalone helpers, CLI, env).
 

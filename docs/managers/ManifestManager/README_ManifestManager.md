@@ -159,7 +159,7 @@ $status = $manifest->getStatus();
 
 ### getCapabilityVector()
 
-Returns gNode capability vector for service discovery.
+Returns declared capabilities for gNode service discovery (`getCapabilityVector()` is the literal PHP method name).
 
 ```php
 $capabilities = $manifest->getCapabilityVector();
@@ -212,7 +212,7 @@ ManifestManager registers with gNode for capability-based discovery:
 
 ```php
 // Automatic registration during initialization
-// Capability vector:
+// Declared capabilities:
 // - pwa: 1.0 (full PWA support)
 // - manifest: 1.0 (manifest generation)
 // - cache: 0.6 (caching support)

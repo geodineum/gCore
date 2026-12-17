@@ -18,7 +18,7 @@ PHP service-container framework: a singleton "manager-of-managers" that bootstra
 |---|---|---|
 | `getInstance` | `static getInstance(): self` — singleton bootstrap entry | `Modules/Core/gCore.php` |
 | `initialize` | `initialize(array $config = []): void` — config → gNode-Client early init → load topology (ValKey canonical, YAML fallback) → init required services by priority → init optionally-requested services. Brief bootstrap window allows `getService()` during manager init to break recursion | `Modules/Core/gCore.php` |
-| `getService` | `getService(?string $service = null, array $capabilities = []): object` — fetch manager by name/alias or by capability vector; lazy-loads; throws `InitializationException` on unknown service | `Modules/Core/gCore.php` |
+| `getService` | `getService(?string $service = null, array $capabilities = []): object` — fetch manager by name/alias or by capability requirements (axis⇒word/range map on the component layer); lazy-loads; throws `InitializationException` on unknown service | `Modules/Core/gCore.php` |
 
 ### 1.2 Capability aliases — 16 aliases → 6 managers
 
