@@ -99,14 +99,14 @@ class SelfContainedErrorHandler {
         
         // Format error message
         $message = sprintf(
-            "[%s] [%s] [%s] Error: %s in %s on line %d\nContext: %s\n",
+            "[%s] [%s] [%s] Error: %s in %s on line %d · context %s\n",
             $timestamp,
             $safeName,
             $operation,
             $error->getMessage(),
             $error->getFile(),
             $error->getLine(),
-            json_encode($context, JSON_PRETTY_PRINT)
+            json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
         
         // Log to error_log (usually Apache/PHP error log)
@@ -144,12 +144,12 @@ class SelfContainedErrorHandler {
         
         // Format error message
         $formattedMessage = sprintf(
-            "[%s] [%s] [%s] Error: %s\nContext: %s\n",
+            "[%s] [%s] [%s] Error: %s · context %s\n",
             $timestamp,
             $safeName,
             $operation,
             $message,
-            json_encode($context, JSON_PRETTY_PRINT)
+            json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
         
         // Log to error_log (usually Apache/PHP error log)
@@ -232,13 +232,13 @@ class SelfContainedErrorHandler {
 
         // Format message
         $formattedMessage = sprintf(
-            "[%s] [%s] [%s] %s: %s\nContext: %s\n",
+            "[%s] [%s] [%s] %s: %s · context %s\n",
             $timestamp,
             $safeName,
             $operation,
             $levelLabel,
             $message,
-            json_encode($context, JSON_PRETTY_PRINT)
+            json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
         );
 
         // Log to error_log (usually Apache/PHP error log)
