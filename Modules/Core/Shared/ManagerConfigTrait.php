@@ -362,20 +362,26 @@ trait ManagerConfigTrait
      * @param mixed $default Returned if neither ValKey layer has the key
      * @return mixed Decoded secret value, or $default
      */
-    protected function gcoreGetSecret(object $storage, string $siteId, string $managerName, string $key, $default = null)
+    /**
+     * @param bool $sayRefusal false where a refusal is itself the answer: a site asking on purpose for a keyspace its
+     *                         ACL may not cover (Mollie looking for a stale shared key under {default}).
+     */
+    protected function gcoreGetSecret(object $storage, string $siteId, string $managerName, string $key, $default = null, bool $sayRefusal = true)
     {
         try {
             $this->gcoreClearFcallError($storage);
             $value = $storage->fcall('GCORE_MGR_SECRETS_GET', [], [$siteId, $managerName, $key]);
             if ($value === null || $value === false || $value === '') {
-                if ($value === false && ($why = $this->gcoreFcallError($storage)) !== '') {
+                if ($sayRefusal && $value === false && ($why = $this->gcoreFcallError($storage)) !== '') {
                     $this->gcoreReportReadFailure('GCORE_MGR_SECRETS_GET', $siteId, $managerName, $why);
                 }
                 return $default;
             }
             return $this->gcoreDecodeConfigValue($value);
         } catch (\Throwable $e) {
-            $this->gcoreReportReadFailure('GCORE_MGR_SECRETS_GET', $siteId, $managerName, $e->getMessage());
+            if ($sayRefusal) {
+                $this->gcoreReportReadFailure('GCORE_MGR_SECRETS_GET', $siteId, $managerName, $e->getMessage());
+            }
             return $default;
         }
     }

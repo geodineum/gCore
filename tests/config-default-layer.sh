@@ -26,11 +26,13 @@ final class S { public $r; function __construct(int $p, string $u) { $this->r = 
     function lastError(): string { $e = $this->r->getLastError(); return is_string($e) ? $e : ''; } function clearLastError(): void { $this->r->clearLastError(); } }
 final class M { use gCore\Modules\Core\Shared\ManagerConfigTrait;
     function load($s) { return $this->gcoreLoadConfig($s, 'site_t', 'CacheManager'); }
-    function get($s, $k, $d = null) { return $this->gcoreGetConfig($s, 'site_t', 'CacheManager', $k, $d); } }
+    function get($s, $k, $d = null) { return $this->gcoreGetConfig($s, 'site_t', 'CacheManager', $k, $d); }
+    function shared($s, bool $say) { return $this->gcoreGetSecret($s, 'default', 'MollieManager', 'api_key_test', null, $say); } }
 $m = new M(); $p = (int)$argv[2];
 foreach (['tenant', 'wpsite', 'nofn'] as $u) { $s = new S($p, $u);
     echo $u, ' load=', json_encode($m->load($s)), ' prefix=', json_encode($m->get($s, 'prefix')), ' ttl=', json_encode($m->get($s, 'default_ttl', 'caller')), "\n"; }
 $m->load(new S($p, 'nofn'));
+echo 'quiet ', json_encode($m->shared(new S($p, 'tenant'), false)), "\n";
 PHP
 out=$(php -d error_log="$W/php.log" -d log_errors=1 "$W/t.php" "$HERE" $P 2>&1)
 pass=0; fail=0; ok() { pass=$((pass+1)); echo "ok   $*"; }; bad() { fail=$((fail+1)); echo "FAIL $*"; }
@@ -42,6 +44,8 @@ grep -q '"default_ttl":3600' <<<"$(line wpsite)" && grep -q '"prefix":"site_t_"'
 [[ $(line nofn) == 'nofn load=[] prefix=null ttl="caller"' ]] && ok "a call that is refused falls back to the built-in defaults" || bad "nofn: $(line nofn)"
 n=$(grep -c 'GCORE_MGR_CONFIG_HGETALL site_t/CacheManager failed' "$W/php.log" 2>/dev/null)
 [[ $n == 1 ]] && ok "and says so in the PHP error log, once: $(grep -m1 HGETALL "$W/php.log" | sed 's/^\[[^]]*\] //' | cut -c1-110)" || bad "logged $n times: $(cat "$W/php.log" 2>/dev/null)"
+[[ $(line quiet) == 'quiet null' ]] && ok "a read refused on purpose (a site looking under {default}) answers nothing" || bad "quiet: $(line quiet)"
+! grep -q 'default/MollieManager' "$W/php.log" && ok "and is not logged" || bad "logged: $(grep default/MollieManager "$W/php.log")"
 n=$(grep -c '\[gCore\]' "$W/php.log" 2>/dev/null)
 [[ $n == 2 ]] && ok "only the refused caller's two reads are logged (a site without the shared layer is not a failure)" || bad "$n log lines: $(cat "$W/php.log")"
 grep -q 'GCORE_MGR_CONFIG_GET site_t/CacheManager failed' "$W/php.log" && ok "a refused single read is said too" || bad "GET failure not logged"
