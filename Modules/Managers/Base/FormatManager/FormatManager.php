@@ -83,6 +83,11 @@ class FormatManager implements ModuleInterface {
         }
 
         try {
+            foreach (['site_id', 'node_id'] as $k) {
+                if (is_string($config[$k] ?? null) && $config[$k] !== '') {
+                    $this->nodeMetadata[$k] = $config[$k];
+                }
+            }
             if (!empty($nodeMetadata)) {
                 $this->nodeMetadata = array_merge($this->nodeMetadata, $nodeMetadata);
             }
