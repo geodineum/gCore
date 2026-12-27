@@ -181,8 +181,14 @@ if (getenv('GCORE_DISPLAY_ERRORS') === '1') {
     ini_set('log_errors', 1);
 }
 
-// Create a log function for bootstrap process
-function gcore_bootstrap_log($message) {
+// The bootstrap's log: what goes wrong always ($always), its steps only while debugging (GCORE_BOOTSTRAP_DEBUG as a constant or in the
+// environment). Every step on every request filled a site's bootstrap.log by hundreds of megabytes.
+function gcore_bootstrap_log($message, bool $always = false) {
+    static $debug = null;
+    $debug ??= (defined('GCORE_BOOTSTRAP_DEBUG') && GCORE_BOOTSTRAP_DEBUG) || getenv('GCORE_BOOTSTRAP_DEBUG') === '1';
+    if (!$always && !$debug) {
+        return;
+    }
     $logDir = defined('GCORE_LOG_PATH') ? GCORE_LOG_PATH : __DIR__ . '/logs';
     if (!is_dir($logDir)) {
         @mkdir($logDir, 0755, true);
@@ -288,7 +294,7 @@ foreach ($coreFiles as $path) {
         gcore_bootstrap_log("Loading core file: {$path}");
         require_once $file;
     } else {
-        gcore_bootstrap_log("WARNING: Core file not found: {$path}");
+        gcore_bootstrap_log("WARNING: Core file not found: {$path}", true);
     }
 }
 
@@ -330,7 +336,7 @@ foreach ($gNodeClientAutoloadPaths as $gncAutoload) {
     }
 }
 if (!$gNodeClientLoaded) {
-    gcore_bootstrap_log("gNode-Client autoloader NOT found at any standard path — managers will degrade to legacy mode");
+    gcore_bootstrap_log("gNode-Client autoloader NOT found at any standard path — managers will degrade to legacy mode", true);
 }
 
 // Pro overlay probe — the open-core seam. The Pro packages are deliberately NOT
@@ -423,7 +429,7 @@ foreach ($gcoreProBootstraps as $package => $entry) {
         $entry();
     } catch (\Throwable $e) {
         gcore_bootstrap_log(sprintf('gCore Pro %s failed to register (%s: %s) — seams stay unfilled',
-            $package, get_class($e), $e->getMessage()));
+            $package, get_class($e), $e->getMessage()), true);
     }
 }
 

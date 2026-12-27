@@ -23,7 +23,7 @@ cat > "$W/t.php" <<'PHP'
 require $argv[1] . '/Modules/Core/Shared/ManagerConfigTrait.php';
 final class S { public $r; function __construct(int $p, string $u) { $this->r = new Redis(); $this->r->connect('127.0.0.1', $p); $this->r->auth([$u, 'pw']); }
     function fcall(string $f, array $k, array $a) { return $this->r->rawCommand('FCALL', $f, count($k), ...$k, ...$a); }
-    function getRedis(): Redis { return $this->r; } }
+    function lastError(): string { $e = $this->r->getLastError(); return is_string($e) ? $e : ''; } function clearLastError(): void { $this->r->clearLastError(); } }
 final class M { use gCore\Modules\Core\Shared\ManagerConfigTrait;
     function load($s) { return $this->gcoreLoadConfig($s, 'site_t', 'CacheManager'); }
     function get($s, $k, $d = null) { return $this->gcoreGetConfig($s, 'site_t', 'CacheManager', $k, $d); } }
@@ -45,4 +45,5 @@ n=$(grep -c 'GCORE_MGR_CONFIG_HGETALL site_t/CacheManager failed' "$W/php.log" 2
 n=$(grep -c '\[gCore\]' "$W/php.log" 2>/dev/null)
 [[ $n == 2 ]] && ok "only the refused caller's two reads are logged (a site without the shared layer is not a failure)" || bad "$n log lines: $(cat "$W/php.log")"
 grep -q 'GCORE_MGR_CONFIG_GET site_t/CacheManager failed' "$W/php.log" && ok "a refused single read is said too" || bad "GET failure not logged"
+grep -q 'HGETALL site_t/CacheManager failed (NOPERM' "$W/php.log" && ok "with ValKey's own reason, read through lastError() and never the raw connection" || bad "no reason: $(grep -m1 HGETALL "$W/php.log")"
 echo "== $pass ok, $fail failed"; exit $(( fail > 0 ))

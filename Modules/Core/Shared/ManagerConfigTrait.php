@@ -172,30 +172,20 @@ trait ManagerConfigTrait
     /**
      * phpredis answers an error reply with false and keeps its text as the
      * connection's last error; cleared before a call, read after it, that
-     * text tells a refused call from an absent value.
+     * text tells a refused call from an absent value. gNode-Client's storage
+     * hands out that text (lastError) and never the connection: getRedis()
+     * is closed there and only logs who still asks.
      */
     private function gcoreClearFcallError(object $storage): void
     {
-        try {
-            if (method_exists($storage, 'getRedis')) {
-                $storage->getRedis()->clearLastError();
-            }
-        } catch (\Throwable $e) {
-            // No phpredis connection to ask: nothing to clear.
+        if (method_exists($storage, 'clearLastError')) {
+            $storage->clearLastError();
         }
     }
 
     private function gcoreFcallError(object $storage): string
     {
-        try {
-            if (method_exists($storage, 'getRedis')) {
-                $e = $storage->getRedis()->getLastError();
-                return is_string($e) ? $e : '';
-            }
-        } catch (\Throwable $e) {
-            // No phpredis connection to ask.
-        }
-        return '';
+        return method_exists($storage, 'lastError') ? (string) $storage->lastError() : '';
     }
 
     /**
