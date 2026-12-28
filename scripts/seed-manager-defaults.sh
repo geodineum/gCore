@@ -83,13 +83,14 @@ if ! command -v jq &>/dev/null; then
     exit 1
 fi
 
-if ! command -v redis-cli &>/dev/null; then
-    echo "ERROR: redis-cli (valkey-cli) not found" >&2
+CLI_BIN="$(command -v valkey-cli 2>/dev/null || command -v redis-cli 2>/dev/null || true)"
+if [[ -z "$CLI_BIN" ]]; then
+    echo "ERROR: valkey-cli / redis-cli not found" >&2
     exit 1
 fi
 
 # Verify FCALL surface is loaded
-if ! redis-cli "${CLI_ARGS[@]}" FCALL GCORE_MGR_CONFIG_VERSION 0 _probe _probe &>/dev/null; then
+if ! "$CLI_BIN" "${CLI_ARGS[@]}" FCALL GCORE_MGR_CONFIG_VERSION 0 _probe _probe &>/dev/null; then
     echo "ERROR: GCORE_MGR_CONFIG_VERSION FCALL not available." >&2
     echo "       Ensure gnode_gcore_config.lua is loaded (phase_functions must run first)." >&2
     exit 1
@@ -117,7 +118,7 @@ for manager in $MANAGERS; do
     manager_json=$(jq -c ".\"$manager\"" "$DEFAULTS_FILE")
 
     # Call FCALL GCORE_MGR_CONFIG_SEED 0 default <Manager> <json> <mode>
-    result=$(redis-cli "${CLI_ARGS[@]}" FCALL GCORE_MGR_CONFIG_SEED 0 \
+    result=$("$CLI_BIN" "${CLI_ARGS[@]}" FCALL GCORE_MGR_CONFIG_SEED 0 \
         "default" "$manager" "$manager_json" "$SEED_MODE" 2>&1)
 
     if [[ "$result" =~ ^[0-9]+$ ]]; then
@@ -137,4 +138,4 @@ echo
 echo "Done: $total managers checked, $seeded newly seeded, $skipped already present."
 echo
 echo "Verify with:"
-echo "  redis-cli ${CLI_ARGS[*]} FCALL GCORE_MGR_CONFIG_HGETALL 0 default CacheManager"
+echo "  $(basename "$CLI_BIN") ${CLI_ARGS[*]} FCALL GCORE_MGR_CONFIG_HGETALL 0 default CacheManager"
